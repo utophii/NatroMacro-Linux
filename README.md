@@ -74,6 +74,40 @@ by matching patches between the window screenshot and the monitor screenshot.
 The current templates expect the original game UI size. Start with a capture scale of 1.
 Restart the macro after resizing the window or moving it to another monitor.
 
+## In-game validation
+
+Close the macro UI, open BSS in Sober, turn off Roblox Performance Stats so the movement buff
+icons remain visible, and run this from your regular Wayland terminal:
+
+```bash
+python -m natro_linux validate-game
+```
+
+This sends real game input. It opens and closes the inventory, records the cursor at five
+positions, resets to the owned hive, follows the first configured field route, places the
+configured sprinklers, gathers for approximately 60 seconds, walks back, and converts.
+The duration is checked between patterns, so a long pattern can extend gathering.
+The saved hive slot, speed, buffs setting, field, and pattern are used. Validation uses the
+standard Pollen reader and disables collections, Memory Match, planters, and timed hotbar items.
+It leaves the saved configuration and normal statistics unchanged.
+
+Keep Sober focused while it runs. `Ctrl+C` or `python -m natro_linux stop` stops the test.
+The default overall timeout is 900 seconds. Optional arguments are `--seconds 60`,
+`--timeout 900`, and `--output /tmp/new-validation-directory`. An output directory must be new.
+
+The command prints the path to `report.json`. By default, each run gets a separate directory
+under `~/.local/state/natro-linux/validation`. It contains the effective settings, JSONL events,
+phase screenshots, cursor screenshots with expected hotspot coordinates in the report, and
+failure diagnostics. Screenshots can show player names and chat. Niri screenshots replace
+clipboard contents. Cursor screenshots use native output resolution, with target coordinates
+converted to that resolution for review.
+
+`needs_review` means the controller finished and its automatic checks passed. It does not
+mean the in-game validation passed. Review the cursor positions, actual field arrival,
+Pollen increase during gathering, walking return to the owned hive, and conversion to zero.
+A fallback reset during the walking return is a failed check even if conversion later succeeds.
+Exit code 0 means evidence is ready for review, exit code 1 means failure, cancellation, or timeout.
+
 ## Memory Match
 
 If a card does not reveal or its item cannot be read, the solver continues with other cards.

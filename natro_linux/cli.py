@@ -11,6 +11,7 @@ import sys
 from .config import Config, DATA, config_path
 from .motion import Control, Motion
 from .platform import Niri, NativeInput, TraceInput, PlatformError, GeometryUnavailable
+from .validation import validate_in_game
 
 
 def doctor(config, check_input=False):
@@ -56,6 +57,10 @@ def parser():
     d = sub.add_parser('doctor')
     d.add_argument('--check-input', action='store_true')
     sub.add_parser('run')
+    validation = sub.add_parser('validate-game', help='Record one real Sober cycle and pointer checks')
+    validation.add_argument('--seconds', type=float, default=60)
+    validation.add_argument('--timeout', type=float, default=900)
+    validation.add_argument('--output', type=Path, help='New directory for the report and screenshots')
     for name in ('stop','pause','resume','status'):
         sub.add_parser(name)
     sub.add_parser('list')
@@ -94,6 +99,8 @@ def main(argv=None):
             checks = doctor(config, args.check_input)
             print(json.dumps(checks, ensure_ascii=False, indent=2))
             return 0 if all(c['ok'] for c in checks) else 1
+        elif args.command == 'validate-game':
+            return validate_in_game(config, args.seconds, args.timeout, args.output)
         elif args.command == 'list':
             print(json.dumps(json.loads((DATA/'movements.json').read_text()), indent=2))
         elif args.command == 'trace':

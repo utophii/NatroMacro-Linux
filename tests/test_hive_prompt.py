@@ -36,6 +36,21 @@ class HivePromptTests(unittest.TestCase):
         self.frame[58:138, 250:650, :3] = 255
         self.assertFalse(self.vision.empty_hive(self.frame, 22))
 
+    def test_translucent_performance_overlay_dimming_first_line(self):
+        # The live failure contained grey strokes near RGB (139, 143, 140).
+        area = self.frame[58:90, 250:650, :3]
+        area[:] = np.rint(area.astype(float)*.6).astype(np.uint8)
+        self.assertTrue(self.vision.empty_hive(self.frame, 22))
+
+    def test_grey_rectangle_does_not_replace_glyph_shapes(self):
+        self.frame[65:87, 390:544, :3] = 140
+        self.assertFalse(self.vision.empty_hive(self.frame, 22))
+
+    def test_dimmed_single_line_still_cannot_confirm_hive(self):
+        self.frame[58:90, 250:650, :3] //= 2
+        self.frame[94:120, 250:650, :3] = [55, 110, 180]
+        self.assertFalse(self.vision.empty_hive(self.frame, 22))
+
     def engine(self, directory):
         e = Engine(Config(ui_offset=22), state=State(Path(directory)/'state.json'))
         e.frame = Mock(return_value=self.frame)

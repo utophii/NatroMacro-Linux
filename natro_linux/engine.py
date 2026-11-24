@@ -179,6 +179,16 @@ class Engine:
     def move_pointer(self, x, y):
         self.motion.checkpoint()
         geo = self.capture.locate()
+        # Calibration captures take time. Recheck focus and the output before
+        # sending coordinates to the device bound during connect().
+        self.niri.require_focus(self.window_id)
+        if geo.output != self.output:
+            raise DetectionError('Окно перемещено на другой монитор. Перезапусти макрос.')
+        if self.capture.latest.shape != self.shape:
+            raise DetectionError('Размер окна изменился. Перезапусти макрос после настройки окна.')
+        if not (0 <= x < self.shape[1] and 0 <= y < self.shape[0]):
+            raise ValueError('Pointer target outside captured window')
+        self.motion.checkpoint()
         local_x = geo.x - geo.output_x + x/self.config.capture_scale
         local_y = geo.y - geo.output_y + y/self.config.capture_scale
         self.input.absolute(local_x, local_y, geo.output_width, geo.output_height)

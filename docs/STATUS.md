@@ -1,14 +1,14 @@
 # Port status
 
-Updated November 12, 2026. The full port is not yet complete.
+Updated November 24, 2026. The full port is not yet complete.
 
 | Component | Implementation | Confirmed checks |
 | --- | --- | --- |
 | Niri and capture | IPC, window selection, multiple capture methods, window position detection | The user captured Sober on Niri 26.04 using `screenshot-window` |
-| Wayland input | Virtual keyboard and pointer, key and button release, connection monitoring | Device creation in the user's session, game input has not yet been verified |
+| Wayland input | Virtual keyboard and pointer, key and button release, connection monitoring | November 24 live run opened and closed inventory by clicking. Five cursor screenshots visually agree with their targets at capture scale 1 on DP-2. Other layouts remain unverified |
 | Routes and patterns | 91 routes and 12 patterns translated from AHK to Python | 2472 combinations of route, movement method, hive slot, and bee count completed without leaving keys held |
 | Images | 248 original PNGs and embedded templates, 1050 names | All original PNGs match the pinned Git tree, all templates decode |
-| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | Unit tests, a complete in-game cycle has not yet been verified |
+| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. A complete in-game cycle still needs a new run |
 | Items | Wealth Clock and six dispensers, hotbar slots | Routes and timers, receiving rewards in the game has not yet been verified |
 | Memory Match | Five games, memory of revealed cards, pair selection, waiting for stable reveals, handling disappearing pairs | The window and 16 closed cards were recognized in the user's screenshot. Failed clicks and disappearing pairs were tested. A complete in-game run has not yet been verified |
 | Planters | 17 field tables, 12 types, fixed fields and nectar-based selection, timers, placement, harvesting, tracking uncertain outcomes | Formulas, selection without duplicates, persistence across restarts, cancellation and rejected placement with simulated responses |
@@ -18,6 +18,9 @@ Updated November 12, 2026. The full port is not yet complete.
 ## Remaining work
 
 - Complete in-game validation of the main cycle and mouse positioning in Sober.
+  The `validate-game` command now records one cycle, five cursor positions, inventory clicks,
+  and screenshots for review. Pointer checks passed visual review in the first live run.
+  The main cycle still needs a complete run after the hive recognition fix.
 - Automatic quest completion and turn-in, quest log scrolling, Brown Bear, and Honey Bee.
 - Enemies, Vicious Bee, night events, Mondo Chick, and seasonal events.
 - Boosters and related gathering priority scenarios.
@@ -38,6 +41,24 @@ The user's saved screenshots are not included in the project source or test fixt
 
 Initial BSS recognition no longer depends on an open menu.
 It passes on the provided frames with the quest log both open and closed.
-A screenshot from another game is rejected. All 58 automated tests pass, including rejection
+A screenshot from another game is rejected. Automated tests cover rejection
 before creating an input device, retrying capture after focusing the window, and saving diagnostics
 after releasing keys and buttons.
+
+On November 24, direct Niri and Wayland access was checked again and rejected by the sandbox
+with `Operation not permitted`. No live cycle or pointer validation is claimed from that check.
+Pointer calibration now refreshes window geometry before moving the cursor and rejects focus,
+output, or size changes during calibration. Synthetic tests cover scaling, negative monitor
+origins, stale geometry, cancellation, and evidence reporting. These tests do not substitute for
+the pending complete cycle.
+
+The first live report, `run-xdbwg0kj`, stopped before travelling to Pepper. Its final frame
+shows the owned hive and the empty-backpack instruction beneath Roblox's translucent performance
+statistics overlay. The overlay dimmed white glyphs to grey, which the previous detector rejected.
+The detector now accepts neutral grey strokes while still requiring both template shapes, their
+relative positions, and the blue banner. It accepts that failure frame and rejects all four earlier
+frames in the report where the instruction is absent. All 96 automated tests pass.
+
+Turn off Roblox Performance Stats before validating movement. The overlay also covers movement
+buff icons, so zero detected buffs with that overlay visible is not evidence of unbuffed speed.
+The five cursor screenshots were reviewed visually, not by an independent cursor-coordinate API.

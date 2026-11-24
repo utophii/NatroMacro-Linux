@@ -234,7 +234,10 @@ class Vision:
         if x < 0 or y < 0 or y+80 > height:
             return False
         area = frame[y:y+80, x:x+400, :3].astype(np.int16)
-        white = area.min(2) > 190
+        # Roblox's translucent performance overlay dims white lettering to
+        # neutral grey. Keep the glyph shape, blue banner and two-line checks
+        # instead of requiring an absolute white brightness through the overlay.
+        white = (area.min(2) > 90) & (area.max(2)-area.min(2) < 30)
         padded = np.pad(white, 1)
         nearby = np.logical_or.reduce([padded[dy:dy+80, dx:dx+400]
                                        for dy in range(3) for dx in range(3)])

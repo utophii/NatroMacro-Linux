@@ -178,12 +178,14 @@ class Capture:
 
     def locate(self):
         """Locate a captured window on its output using two agreeing UI patches."""
+        # Scrolling, resizing or moving a Niri window invalidates old coordinates.
+        # frame() refreshes IPC geometry or clears it before patch matching.
+        self.frame()
         if self.geometry is not None:
             return self.geometry
         from PySide6.QtGui import QImage
         from .vision import rgba, find_all
         import numpy as np
-        self.frame()
         data = command(['grim', '-s', str(self.scale), '-o', self.output, '-t', 'ppm', '-'], binary=True, timeout=1.5)
         image = QImage.fromData(data)
         if image.isNull():
