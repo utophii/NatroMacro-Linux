@@ -4,7 +4,7 @@ from dataclasses import asdict
 import time
 from .config import Config, validate_server_url, atomic_json
 from .motion import Motion, Control, Cancelled, RestartCycle
-from .platform import Niri, NativeInput, Capture, PlatformError, FocusLost, command
+from .platform import Niri, NativeInput, Capture, PlatformError, FocusLost, GeometryUnavailable, command
 from .scheduler import COLLECTIONS, State
 from .vision import Vision
 
@@ -176,9 +176,39 @@ class Engine:
         if self.has('general/disconnected', frame, tolerance=15):
             raise Disconnected('Roblox disconnected')
 
+    def locate_window(self, attempts=3):
+        # A notification, view animation or other transient overlay on the
+        # output breaks one patch vote. Each retry recaptures both images and
+        # still needs two agreeing patches, so stale coordinates are never used.
+        for attempt in range(attempts):
+            try:
+                return self.capture.locate()
+            except GeometryUnavailable:
+                if attempt == attempts - 1:
+                    self.save_locate_evidence()
+                    raise
+            self.motion.wait(.3)
+
+    def save_locate_evidence(self):
+        evidence = getattr(self.capture, 'locate_evidence', None)
+        if not evidence:
+            return
+        # Optional diagnostics must never replace the original failure.
+        window = self.save_diagnostic_frame(evidence['frame'], 'locate-window.png')
+        output = self.save_diagnostic_frame(evidence['output'], 'locate-output.png')
+        try:
+            atomic_json(self.state.path.parent / 'locate.json', {
+                'time': time.time(), 'output_name': self.capture.output,
+                'window_png': str(window) if window else None,
+                'output_png': str(output) if output else None,
+                'tiles': evidence['tiles'],
+            })
+        except Exception:
+            pass
+
     def move_pointer(self, x, y):
         self.motion.checkpoint()
-        geo = self.capture.locate()
+        geo = self.locate_window()
         # Calibration captures take time. Recheck focus and the output before
         # sending coordinates to the device bound during connect().
         self.niri.require_focus(self.window_id)

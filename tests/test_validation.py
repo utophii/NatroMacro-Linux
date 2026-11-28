@@ -89,6 +89,62 @@ class PointerTests(TestCase):
         self.assertEqual((-1760, -420, 1200, 800), (geo.x, geo.y, geo.width, geo.height))
         self.assertEqual((-1920, -500), (geo.output_x, geo.output_y))
 
+    def test_transient_locate_failure_is_retried_with_fresh_captures(self):
+        self.engine.capture.locate.side_effect = [GeometryUnavailable('overlay'), self.geo]
+        self.engine.move_pointer(200, 100)
+        self.assertEqual(2, self.engine.capture.locate.call_count)
+        self.engine.motion.wait.assert_called_once_with(.3)
+        self.engine.input.absolute.assert_called_once()
+
+    def test_persistent_locate_failure_saves_both_captures(self):
+        frame = np.full((600, 800, 4), 255, dtype=np.uint8)
+        output = np.full((700, 900, 4), 255, dtype=np.uint8)
+        tiles = [{'tile': [8, 8], 'std': 40.0, 'offsets': [[0, 50]]}]
+        self.engine.capture.locate_evidence = {'frame': frame, 'output': output, 'tiles': tiles}
+        self.engine.capture.output = 'DP-2'
+        self.engine.capture.locate.side_effect = GeometryUnavailable('disagree')
+        with self.assertRaises(GeometryUnavailable):
+            self.engine.move_pointer(200, 100)
+        self.assertEqual(3, self.engine.capture.locate.call_count)
+        self.engine.input.absolute.assert_not_called()
+        folder = Path(self.temp.name)
+        self.assertEqual((900, 700), QImage(str(folder / 'locate-output.png')).size().toTuple())
+        self.assertEqual((800, 600), QImage(str(folder / 'locate-window.png')).size().toTuple())
+        report = json.loads((folder / 'locate.json').read_text())
+        self.assertEqual(tiles, report['tiles'])
+        self.assertEqual('DP-2', report['output_name'])
+
+    def test_cancel_between_locate_attempts_sends_no_pointer_event(self):
+        self.engine.capture.locate.side_effect = GeometryUnavailable('overlay')
+        self.engine.motion.wait.side_effect = Cancelled()
+        with self.assertRaises(Cancelled):
+            self.engine.move_pointer(200, 100)
+        self.assertEqual(1, self.engine.capture.locate.call_count)
+        self.engine.input.absolute.assert_not_called()
+
+    def test_failed_patch_vote_records_tile_offsets(self):
+        frame = np.random.default_rng(7).integers(0, 255, (400, 600, 4), dtype=np.uint8)
+        frame[:, :, 3] = 255
+        pixels = np.zeros((540, 960, 4), dtype=np.uint8)
+        pixels[40:440, 80:680] = frame
+        # Cover all but one sample tile, as a transient overlay would.
+        pixels[40:440, 80:680][:, 72:] = 0
+        pixels[40:440, 80:680][32:, :] = 0
+        image = QImage(pixels.data, 960, 540, pixels.strides[0], QImage.Format.Format_RGBA8888)
+        capture = Capture(Mock(), 123)
+        capture.frame = Mock(return_value=frame)
+        capture.latest = frame
+        capture.output = 'DP-2'
+        capture.logical = {'x': 0, 'y': 0, 'width': 960, 'height': 540}
+        with patch('natro_linux.platform.command', return_value=b'image'), \
+             patch.object(QImage, 'fromData', return_value=image):
+            with self.assertRaises(GeometryUnavailable):
+                capture.locate()
+        tiles = {tuple(t['tile']): t['offsets'] for t in capture.locate_evidence['tiles']}
+        self.assertEqual([[80, 40]], tiles[(8, 8)])
+        self.assertEqual([], tiles[(260, 80)])
+        self.assertEqual((540, 960, 4), capture.locate_evidence['output'].shape)
+
     def test_flat_output_cannot_invent_window_position(self):
         frame = np.zeros((400, 600, 4), dtype=np.uint8)
         image = QImage(960, 540, QImage.Format.Format_RGBA8888)

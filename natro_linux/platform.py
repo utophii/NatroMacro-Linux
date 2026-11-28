@@ -113,6 +113,7 @@ class Capture:
         self.identifier = None
         self.backend = None
         self.latest = None
+        self.locate_evidence = None
 
     def _window_image(self, window):
         from PySide6.QtGui import QImage
@@ -180,6 +181,7 @@ class Capture:
         """Locate a captured window on its output using two agreeing UI patches."""
         # Scrolling, resizing or moving a Niri window invalidates old coordinates.
         # frame() refreshes IPC geometry or clears it before patch matching.
+        self.locate_evidence = None
         self.frame()
         if self.geometry is not None:
             return self.geometry
@@ -198,19 +200,28 @@ class Capture:
             x = y = 0
         else:
             votes = {}
+            tiles = []
             for px, py in [(8,8), (w//2-40,8), (w-88,8), (8,h-40), (w-88,h-40), (8,80), (w//2-40,80)]:
                 if px < 0 or py < 0:
                     continue
                 tile = frame[py:py+24, px:px+64].copy()
-                if tile.shape[:2] != (24,64) or float(tile[:,:,:3].std()) < 8:
+                std = float(tile[:,:,:3].std()) if tile.size else 0.
+                entry = {'tile': [px, py], 'std': round(std, 1), 'offsets': []}
+                tiles.append(entry)
+                if tile.shape[:2] != (24,64) or std < 8:
+                    entry['skipped'] = True
                     continue
                 for match in find_all(output, tile, tolerance=4, limit=10):
                     ox, oy = match.x-px, match.y-py
                     if ox >= 0 and oy >= 0 and ox+w <= output.shape[1] and oy+h <= output.shape[0]:
                         votes[(ox,oy)] = votes.get((ox,oy), 0) + 1
+                        entry['offsets'].append([ox, oy])
+            # Kept for failure diagnostics. Both images come from this attempt.
+            self.locate_evidence = {'frame': frame, 'output': output, 'tiles': tiles}
             winners = sorted(votes, key=votes.get, reverse=True)
             if not winners or votes[winners[0]] < 2 or (len(winners)>1 and votes[winners[0]] == votes[winners[1]]):
-                raise GeometryUnavailable('Cannot confirm window position for clicks. Make Sober fullscreen and retry.')
+                raise GeometryUnavailable('Cannot confirm window position for clicks: '
+                                          'window and output captures do not agree.')
             x, y = winners[0]
         logical = self.logical
         self.geometry = Geometry(self.output, logical['x']+round(x/self.scale), logical['y']+round(y/self.scale), round(w/self.scale), round(h/self.scale), logical['x'], logical['y'], logical['width'], logical['height'])

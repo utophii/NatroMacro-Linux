@@ -1,6 +1,6 @@
 # Port status
 
-Updated November 24, 2026. The full port is not yet complete.
+Updated November 29, 2026. The full port is not yet complete.
 
 | Component | Implementation | Confirmed checks |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ Updated November 24, 2026. The full port is not yet complete.
 | Wayland input | Virtual keyboard and pointer, key and button release, connection monitoring | November 24 live run opened and closed inventory by clicking. Five cursor screenshots visually agree with their targets at capture scale 1 on DP-2. Other layouts remain unverified |
 | Routes and patterns | 91 routes and 12 patterns translated from AHK to Python | 2472 combinations of route, movement method, hive slot, and bee count completed without leaving keys held |
 | Images | 248 original PNGs and embedded templates, 1050 names | All original PNGs match the pinned Git tree, all templates decode |
-| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. A complete in-game cycle still needs a new run |
+| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. The November 29 run recognized the hive prompt live but stopped at pointer positioning before the reset. A complete in-game cycle still needs a new run |
 | Items | Wealth Clock and six dispensers, hotbar slots | Routes and timers, receiving rewards in the game has not yet been verified |
 | Memory Match | Five games, memory of revealed cards, pair selection, waiting for stable reveals, handling disappearing pairs | The window and 16 closed cards were recognized in the user's screenshot. Failed clicks and disappearing pairs were tested. A complete in-game run has not yet been verified |
 | Planters | 17 field tables, 12 types, fixed fields and nectar-based selection, timers, placement, harvesting, tracking uncertain outcomes | Formulas, selection without duplicates, persistence across restarts, cancellation and rejected placement with simulated responses |
@@ -20,7 +20,8 @@ Updated November 24, 2026. The full port is not yet complete.
 - Complete in-game validation of the main cycle and mouse positioning in Sober.
   The `validate-game` command now records one cycle, five cursor positions, inventory clicks,
   and screenshots for review. Pointer checks passed visual review in the first live run.
-  The main cycle still needs a complete run after the hive recognition fix.
+  The main cycle still needs a complete run. The second live run stopped before the reset
+  when window position matching failed once, see below.
 - Automatic quest completion and turn-in, quest log scrolling, Brown Bear, and Honey Bee.
 - Enemies, Vicious Bee, night events, Mondo Chick, and seasonal events.
 - Boosters and related gathering priority scenarios.
@@ -62,3 +63,17 @@ frames in the report where the instruction is absent. All 96 automated tests pas
 Turn off Roblox Performance Stats before validating movement. The overlay also covers movement
 buff icons, so zero detected buffs with that overlay visible is not evidence of unbuffed speed.
 The five cursor screenshots were reviewed visually, not by an independent cursor-coordinate API.
+
+The second live report, `run-biumwrku` on November 29, recognized BSS and the empty-hive
+instruction in its first frames, with Performance Stats off and two haste buffs detected.
+It stopped 7 seconds in, before the first inventory click, because the window and output captures
+did not agree on the window position. Niri 26.04 reports no tile coordinates for any window here,
+so patch matching is the only position source. The seven sample tiles were pixel-identical across
+the run's window captures, so game animation did not cause the mismatch. The output capture was
+not saved, so the cause is unknown. A fresh capture pair of the same window a few minutes later
+gave six of seven tiles agreeing on offset (0, 50), the position found in the first run.
+Pointer positioning now retries the match up to three times with fresh captures and a cancellable
+0.3 second wait, still requiring two agreeing tiles each time. When all attempts fail, it saves
+`locate-window.png`, `locate-output.png`, and `locate.json` with per-tile matches next to the
+other diagnostics. Three consecutive live calls of the updated matcher, without game input, returned
+the expected geometry. All 100 automated tests pass. The retry has not yet been exercised in a live run.
