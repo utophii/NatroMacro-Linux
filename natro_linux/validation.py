@@ -10,6 +10,7 @@ from tempfile import mkdtemp
 from threading import Event, Timer
 from time import monotonic
 
+import numpy as np
 from PySide6.QtGui import QImage
 
 from .config import PlanterSettings, atomic_json, number, state_path
@@ -18,6 +19,9 @@ from .engine import DetectionError, Engine
 from .inventory import Inventory
 from .motion import Cancelled, Control
 from .scheduler import State
+
+
+MAX_BUFF_STRIPS = 300
 
 
 def validation_config(config, seconds):
@@ -36,7 +40,32 @@ class EvidenceEngine(Engine):
         self.report = report
         self.started = monotonic()
         self.returning = False
+        self.buff_strips = 0
+        self.last_buffs = None
         super().__init__(config, control, self.record_event, State(folder / 'state.json'))
+        self.buff_observer = self.record_buffs
+
+    def record_buffs(self, pixels, offset, value):
+        # Runs on the sampler thread. It writes only its own files, never the
+        # shared report, and must not turn a diagnostics error into a stop.
+        try:
+            values = asdict(value)
+            if values == self.last_buffs or self.buff_strips >= MAX_BUFF_STRIPS:
+                return
+            self.last_buffs = values
+            self.buff_strips += 1
+            name = f'buffs-{self.buff_strips:03d}.png'
+            strip = np.ascontiguousarray(pixels[offset+48:offset+78])
+            image = QImage(strip.data, strip.shape[1], strip.shape[0], strip.strides[0],
+                           QImage.Format.Format_RGBA8888)
+            saved = image.save(str(self.folder / name))
+            entry = {'elapsed_seconds': round(monotonic() - self.started, 3),
+                     'file': name if saved else None, 'buffs': values,
+                     'speed': round(value.speed(self.config), 2)}
+            with (self.folder / 'buffs.jsonl').open('a') as stream:
+                stream.write(json.dumps(entry) + '\n')
+        except Exception:
+            pass
 
     def record_event(self, event):
         event = dict(event, elapsed_seconds=round(monotonic() - self.started, 3))

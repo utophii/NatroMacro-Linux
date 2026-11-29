@@ -168,6 +168,41 @@ class VisionTests(unittest.TestCase):
     def test_absent_buffs(self):
         self.assertEqual(Buffs(), Vision().buffs(np.zeros((100, 600, 4), dtype=np.uint8)))
 
+    def test_search_direction_orders_matches_like_gdip(self):
+        vision = Vision()
+        frame = np.zeros((30, 60, 4), dtype=np.uint8)
+        frame[:, :, 3] = 255
+        for x, y in [(5, 3), (5, 9), (30, 1), (30, 20)]:
+            frame[y, x:x+10, :3] = 0xf0
+        first = lambda d: (lambda m: (m[0].x, m[0].y))(vision.find(frame, 'movement/pbmhaste', 0, direction=d))
+        self.assertEqual((30, 1), first(1))
+        self.assertEqual((30, 20), first(2))
+        self.assertEqual((5, 3), first(5))
+        self.assertEqual((5, 9), first(6))
+        self.assertEqual((30, 20), first(7))
+        self.assertEqual((30, 1), first(8))
+        with self.assertRaises(ValueError):
+            vision.find(frame, 'movement/pbmhaste', direction=9)
+
+    def test_overlapping_haste_rows_use_bottom_row_like_upstream(self):
+        # Live Sober frames matched the haste strip at rows 21 to 24 of one
+        # icon. The top row skipped too little, found the same icon again as
+        # coconut haste and searched for the stack digit in the wrong place.
+        vision = Vision()
+        frame = np.zeros((100, 600, 4), dtype=np.uint8)
+        frame[:, :, 3] = 255
+        area = frame[48:78]
+        area[21:25, 114:124, :3] = 0xf0
+        area[24, 142:152, :3] = 0xf0
+        digit = vision.templates.get('movement/buffdigit3')
+        h, w = digit.shape[:2]
+        # Upstream digit box for x=114, y=24 starts at (118, 6).
+        patch = area[9:9+h, 125:125+w]
+        patch[digit[:, :, 3] > 0, :3] = digit[digit[:, :, 3] > 0, :3]
+        buffs = vision.buffs(frame)
+        self.assertEqual(3, buffs.haste)
+        self.assertFalse(buffs.coconut_haste)
+
     def test_backpack_region(self):
         frame = np.zeros((20, 100, 4), dtype=np.uint8)
         frame[3:7, 10:30, :3] = [20, 200, 40]

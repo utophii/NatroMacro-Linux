@@ -10,7 +10,7 @@ from PySide6.QtGui import QImage
 
 from natro_linux.config import Config, Field
 from natro_linux.engine import DetectionError, Engine
-from natro_linux.motion import Cancelled
+from natro_linux.motion import Buffs, Cancelled
 from natro_linux.platform import Capture, FocusLost, Geometry, GeometryUnavailable
 from natro_linux.scheduler import State
 from natro_linux.validation import EvidenceEngine, validate_in_game, validation_config
@@ -262,6 +262,24 @@ class ValidationTests(TestCase):
         with self.assertRaises(RuntimeError):
             engine.evidence('moving')
         engine.frame.assert_not_called()
+
+    def test_buff_changes_save_strip_and_log_from_sampler(self):
+        self.folder.mkdir()
+        engine = EvidenceEngine(Config(), Mock(), self.folder, {'checks': {}, 'frames': []})
+        self.assertEqual(engine.record_buffs, engine.buff_observer)
+        pixels = np.zeros((200, 640, 4), dtype=np.uint8)
+        for value in (Buffs(haste=10), Buffs(haste=10), Buffs(), Buffs(haste=3)):
+            engine.buff_observer(pixels, 22, value)
+        entries = [json.loads(line) for line in (self.folder / 'buffs.jsonl').read_text().splitlines()]
+        self.assertEqual([10, 0, 3], [e['buffs']['haste'] for e in entries])
+        self.assertEqual(['buffs-001.png', 'buffs-002.png', 'buffs-003.png'], [e['file'] for e in entries])
+        self.assertEqual((640, 30), QImage(str(self.folder / 'buffs-001.png')).size().toTuple())
+        self.assertAlmostEqual(Config().base_speed * 2, entries[0]['speed'])
+
+    def test_buff_evidence_failure_never_reaches_the_sampler(self):
+        engine = EvidenceEngine(Config(), Mock(), self.folder, {'checks': {}, 'frames': []})
+        # The folder does not exist, so every write fails.
+        engine.buff_observer(np.zeros((200, 640, 4), dtype=np.uint8), 22, Buffs(haste=1))
 
 
 if __name__ == '__main__':

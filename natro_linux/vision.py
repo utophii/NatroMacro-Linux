@@ -160,18 +160,45 @@ def find_text_candidates(frame, template, threshold=.94, limit=1):
     return results
 
 
+# Gdip_ImageSearch SearchDirection, see upstream lib/Gdip_ImageSearch.ahk.
+DIRECTION_ORDER = {
+    1: lambda m: (m.y, m.x),    # top, left to right, then down
+    2: lambda m: (-m.y, m.x),   # bottom, left to right, then up
+    3: lambda m: (-m.y, -m.x),  # bottom, right to left, then up
+    4: lambda m: (m.y, -m.x),   # top, right to left, then down
+    5: lambda m: (m.x, m.y),    # left, top to bottom, then right
+    6: lambda m: (m.x, -m.y),   # left, bottom to top, then right
+    7: lambda m: (-m.x, -m.y),  # right, bottom to top, then left
+    8: lambda m: (-m.x, m.y),   # right, top to bottom, then left
+}
+
+
 class Vision:
     def __init__(self, templates=None):
         self.templates = templates or Templates()
 
-    def find(self, frame, name, tolerance=8, region=None, limit=1):
+    def find(self, frame, name, tolerance=8, region=None, limit=1, direction=1):
+        """Find template matches in the order of Gdip_ImageSearch's SearchDirection.
+
+        1 is the native row-major scan. Other directions collect every match
+        and order them, because callers such as buff detection derive icon size
+        from which of several overlapping matches comes first.
+        """
+        if direction not in DIRECTION_ORDER:
+            raise ValueError('Invalid search direction')
         x = y = 0
         if region:
             x, y, w, h = map(int, region)
             if x < 0 or y < 0 or w <= 0 or h <= 0 or x+w > frame.shape[1] or y+h > frame.shape[0]:
                 return []
             frame = frame[y:y+h, x:x+w]
-        matches = find_all(frame, self.templates.get(name), tolerance, limit)
+        template = self.templates.get(name)
+        if direction == 1:
+            matches = find_all(frame, template, tolerance, limit)
+        else:
+            positions = (frame.shape[0]-template.shape[0]+1) * (frame.shape[1]-template.shape[1]+1)
+            matches = find_all(frame, template, tolerance, max(1, min(100000, positions)))
+            matches = sorted(matches, key=DIRECTION_ORDER[direction])[:limit]
         return [Match(m.x+x, m.y+y, m.width, m.height) for m in matches]
 
     def has(self, frame, name, tolerance=8, region=None):
@@ -269,7 +296,9 @@ class Vision:
         x = 0
         hastes = []
         for _ in range(3):
-            found = self.find(area, 'movement/pbmhaste', 0, (x, 14, area.shape[1]-x, 16))
+            # Upstream uses SearchDirection 6. The strip matches several rows of
+            # one icon, and the bottom row gives the icon size used below.
+            found = self.find(area, 'movement/pbmhaste', 0, (x, 14, area.shape[1]-x, 16), direction=6)
             if not found:
                 break
             match = found[0]

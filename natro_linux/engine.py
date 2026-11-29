@@ -41,6 +41,8 @@ class Engine:
         self.shape = None
         self.output = None
         self.buff_sampler = None
+        # Optional evidence hook, called from the buff sampler thread.
+        self.buff_observer = None
 
     def status(self, action, detail=''):
         self.emit({'time': time.time(), 'action': action, 'detail': detail, 'stats': dict(self.state.data['stats'])})
@@ -119,7 +121,10 @@ class Engine:
                 pixels = buff_capture.frame()
                 if pixels.shape != shape or buff_capture.output != output:
                     raise DetectionError('Окно изменилось при чтении баффов. Перезапусти макрос.')
-                return buff_vision.buffs(pixels, offset)
+                value = buff_vision.buffs(pixels, offset)
+                if self.buff_observer is not None:
+                    self.buff_observer(pixels, offset, value)
+                return value
             initial_buffs = buff_vision.buffs(initial_frame, offset)
             self.motion.buffs = initial_buffs
             self.buff_sampler = BuffSampler(read_buffs, initial_buffs)

@@ -8,7 +8,7 @@ Updated November 29, 2026. The full port is not yet complete.
 | Wayland input | Virtual keyboard and pointer, key and button release, connection monitoring | November 24 live run opened and closed inventory by clicking. Five cursor screenshots visually agree with their targets at capture scale 1 on DP-2. Other layouts remain unverified |
 | Routes and patterns | 91 routes and 12 patterns translated from AHK to Python | 2472 combinations of route, movement method, hive slot, and bee count completed without leaving keys held |
 | Images | 248 original PNGs and embedded templates, 1050 names | All original PNGs match the pinned Git tree, all templates decode |
-| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. The November 29 run recognized the hive prompt live but stopped at pointer positioning before the reset. A complete in-game cycle still needs a new run |
+| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. The November 29 runs recognized the hive prompt live. The third run clicked the inventory, reset to the hive, and started the Pepper route, but got stuck during the ascent after haste stacks were misread. A complete in-game cycle still needs a new run |
 | Items | Wealth Clock and six dispensers, hotbar slots | Routes and timers, receiving rewards in the game has not yet been verified |
 | Memory Match | Five games, memory of revealed cards, pair selection, waiting for stable reveals, handling disappearing pairs | The window and 16 closed cards were recognized in the user's screenshot. Failed clicks and disappearing pairs were tested. A complete in-game run has not yet been verified |
 | Planters | 17 field tables, 12 types, fixed fields and nectar-based selection, timers, placement, harvesting, tracking uncertain outcomes | Formulas, selection without duplicates, persistence across restarts, cancellation and rejected placement with simulated responses |
@@ -20,8 +20,11 @@ Updated November 29, 2026. The full port is not yet complete.
 - Complete in-game validation of the main cycle and mouse positioning in Sober.
   The `validate-game` command now records one cycle, five cursor positions, inventory clicks,
   and screenshots for review. Pointer checks passed visual review in the first live run.
-  The main cycle still needs a complete run. The second live run stopped before the reset
-  when window position matching failed once, see below.
+  The main cycle still needs a complete run. The third live run reached the route but
+  got stuck during the Pepper ascent with misread haste stacks, see below.
+- Audit other ported image searches that use a non-default upstream `SearchDirection`, such as
+  inventory search, dialogs, yes and no buttons, and planter progress bars. Only buff detection
+  follows the upstream direction so far.
 - Automatic quest completion and turn-in, quest log scrolling, Brown Bear, and Honey Bee.
 - Enemies, Vicious Bee, night events, Mondo Chick, and seasonal events.
 - Boosters and related gathering priority scenarios.
@@ -77,3 +80,20 @@ Pointer positioning now retries the match up to three times with fresh captures 
 `locate-window.png`, `locate-output.png`, and `locate.json` with per-tile matches next to the
 other diagnostics. Three consecutive live calls of the updated matcher, without game input, returned
 the expected geometry. All 100 automated tests pass. The retry has not yet been exercised in a live run.
+
+The third live report, `run-z3k88v14` on November 29, passed both inventory clicks, reset to the
+owned hive, recognized the empty-hive instruction, skipped conversion with an empty backpack, and
+started the Pepper route. The character got stuck during the ascent and never reached the field.
+The run ended about 95 seconds in when Sober lost focus. The visible haste icon showed x10 at the
+hive and x3 to x4 near the end, but the detector reported one haste plus coconut haste, speed 42.9,
+and for 18 seconds of the ascent no buffs at all, speed 29. Upstream finds the one-pixel haste strip
+with Gdip_ImageSearch direction 6, leftmost column then bottom-most row. The port used the
+row-major first match. On Sober the strip matched four rows of one icon. The top row gave a wrong
+icon size, so the next search found the same icon again as coconut haste and the stack digit box
+missed the digit. With the upstream direction, all 18 frames of the three reports now read as their
+visible icons show, x10, x3, x4, x6, or no haste when the performance overlay hid the icons.
+No coconut haste is reported. The 18 seconds without detected buffs are not explained by these
+frames, because nothing was captured during that interval. Validation now saves the 30-pixel buff
+strip as `buffs-NNN.png` and a line in `buffs.jsonl` whenever the sampled buffs change, up to 300
+strips, so the next run records what the sampler saw. All 104 automated tests pass. The corrected
+route speed has not yet been exercised in a live run.

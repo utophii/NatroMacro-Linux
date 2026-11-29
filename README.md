@@ -97,8 +97,9 @@ The default overall timeout is 900 seconds. Optional arguments are `--seconds 60
 
 The command prints the path to `report.json`. By default, each run gets a separate directory
 under `~/.local/state/natro-linux/validation`. It contains the effective settings, JSONL events,
-phase screenshots, cursor screenshots with expected hotspot coordinates in the report, and
-failure diagnostics. Screenshots can show player names and chat. Niri screenshots replace
+phase screenshots, cursor screenshots with expected hotspot coordinates in the report,
+the buff icon strip each time the detected movement buffs change, in `buffs.jsonl` and
+`buffs-NNN.png`, and failure diagnostics. Screenshots can show player names and chat. Niri screenshots replace
 clipboard contents. Cursor screenshots use native output resolution, with target coordinates
 converted to that resolution for review.
 
