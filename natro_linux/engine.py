@@ -420,25 +420,68 @@ class Engine:
         for key, distance in reversed(applied):
             self.motion.move(distance, opposite[key])
 
-    def drift(self):
+    def locate_sprinkler(self):
+        """Port of nm_LocateSprinkler. Returns the saturator's top-left corner or None."""
+        frame = self.frame(fresh=True)
+        h, w = frame.shape[:2]
+        # Upstream captures from 75 pixels below the HUD offset. Buff icons
+        # above that line match the saturator template.
+        top = self.config.ui_offset + 75
+        if top >= h:
+            return None
+        matches = self.vision.find(frame, 'fdc/saturator', 50, (0, top, w, h-top), limit=100000)
+        if not matches:
+            return None
+        # Upstream searches a pinwheel outwards from the centre of the captured
+        # area and takes the first hit, which approximates the nearest match.
+        cx, cy = w/2, top + (h-top)/2
+        match = min(matches, key=lambda m: (m.x-cx)**2 + (m.y-cy)**2)
+        return match.x, match.y
+
+    def drift(self, field):
+        """Port of nm_fieldDriftCompensation, which upstream skips for Stationary."""
+        if field.pattern.lower() == 'stationary':
+            return
+        h, w = self.shape[:2]
+        up, down, left, right = h//2.14, h//1.88, w//2.14, w//1.88
+        position = self.locate_sprinkler()
+        if position is None:
+            return
+        x, y = position
+        hmove = 'a' if x < left else 'd' if x > right else None
+        vmove = 'w' if y < up else 's' if y > down else None
+        if not hmove and not vmove:
+            return
         deadline = self.motion.now() + 6
         try:
-            while self.motion.now() < deadline:
-                frame = self.frame(fresh=True)
-                h, w = frame.shape[:2]
-                matches = self.vision.find(frame, 'fdc/saturator', 30, limit=25)
-                matches += self.vision.find(frame, 'fdc/saturatorws', 30, limit=25)
-                if not matches:
-                    return
-                target = min(matches, key=lambda m: (m.x+m.width/2-w/2)**2 + (m.y+m.height/2-h/2)**2)
-                x, y = target.x + target.width/2, target.y + target.height/2
-                horizontal = 'a' if x < w/2.14 else 'd' if x > w/1.88 else None
-                vertical = 'w' if y < h/2.14 else 's' if y > h/1.88 else None
-                for key in ('w', 'a', 's', 'd'):
-                    self.motion.key(key, key in (horizontal, vertical))
-                if not horizontal and not vertical:
-                    return
-                self.motion.wait(.04)
+            for key in (hmove, vmove):
+                if key:
+                    self.motion.key(key, True)
+            while hmove or vmove:
+                if (hmove == 'a' and x >= left) or (hmove == 'd' and x <= right):
+                    self.motion.key(hmove, False)
+                    hmove = None
+                if (vmove == 'w' and y >= up) or (vmove == 's' and y <= down):
+                    self.motion.key(vmove, False)
+                    vmove = None
+                if not hmove and not vmove or self.motion.now() >= deadline:
+                    break
+                self.motion.wait(.02)
+                position = self.locate_sprinkler()
+                if position is None:
+                    # Stop, then give the saturator half a second to reappear.
+                    for key in ('w', 'a', 's', 'd'):
+                        self.motion.key(key, False)
+                    reappear = self.motion.now() + .5
+                    while position is None and self.motion.now() < reappear:
+                        self.motion.wait(.02)
+                        position = self.locate_sprinkler()
+                    if position is None:
+                        break
+                    for key in (hmove, vmove):
+                        if key:
+                            self.motion.key(key, True)
+                x, y = position
         finally:
             for key in ('w', 'a', 's', 'd'):
                 self.input.key(key, False)
@@ -474,7 +517,7 @@ class Engine:
                         break
                 self.use_hotbar()
                 self.motion.run(field.pattern, 'patterns', field)
-                self.drift()
+                self.drift(field)
         finally:
             self.input.release_all()
             self.state.increment('gather_seconds', round(self.motion.now()-start, 3))

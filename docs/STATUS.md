@@ -8,7 +8,7 @@ Updated November 29, 2026. The full port is not yet complete.
 | Wayland input | Virtual keyboard and pointer, key and button release, connection monitoring | November 24 live run opened and closed inventory by clicking. Five cursor screenshots visually agree with their targets at capture scale 1 on DP-2. Other layouts remain unverified |
 | Routes and patterns | 91 routes and 12 patterns translated from AHK to Python | 2472 combinations of route, movement method, hive slot, and bee count completed without leaving keys held |
 | Images | 248 original PNGs and embedded templates, 1050 names | All original PNGs match the pinned Git tree, all templates decode |
-| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. The November 29 runs recognized the hive prompt live. The third run clicked the inventory, reset to the hive, and started the Pepper route, but got stuck during the ascent after haste stacks were misread. A complete in-game cycle still needs a new run |
+| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. The November 29 runs recognized the hive prompt live. The fourth run reached Pepper Patch, placed the sprinkler, and collected pollen, but drift compensation walked the character into the field's upper-left wall. A complete in-game cycle still needs a new run |
 | Items | Wealth Clock and six dispensers, hotbar slots | Routes and timers, receiving rewards in the game has not yet been verified |
 | Memory Match | Five games, memory of revealed cards, pair selection, waiting for stable reveals, handling disappearing pairs | The window and 16 closed cards were recognized in the user's screenshot. Failed clicks and disappearing pairs were tested. A complete in-game run has not yet been verified |
 | Planters | 17 field tables, 12 types, fixed fields and nectar-based selection, timers, placement, harvesting, tracking uncertain outcomes | Formulas, selection without duplicates, persistence across restarts, cancellation and rejected placement with simulated responses |
@@ -20,8 +20,11 @@ Updated November 29, 2026. The full port is not yet complete.
 - Complete in-game validation of the main cycle and mouse positioning in Sober.
   The `validate-game` command now records one cycle, five cursor positions, inventory clicks,
   and screenshots for review. Pointer checks passed visual review in the first live run.
-  The main cycle still needs a complete run. The third live run reached the route but
-  got stuck during the Pepper ascent with misread haste stacks, see below.
+  The main cycle still needs a complete run. The fourth live run reached the field and
+  gathered, then drift compensation steered into a wall, see below.
+- Add the upstream per-field Field Drift Compensation setting and its Supreme Saturator warning.
+  The port currently applies compensation to every pattern except Stationary.
+- Add Beesmas detection so the winter saturator template is searched during that event, as upstream does.
 - Audit other ported image searches that use a non-default upstream `SearchDirection`, such as
   inventory search, dialogs, yes and no buttons, and planter progress bars. Only buff detection
   follows the upstream direction so far.
@@ -97,3 +100,21 @@ frames, because nothing was captured during that interval. Validation now saves 
 strip as `buffs-NNN.png` and a line in `buffs.jsonl` whenever the sampled buffs change, up to 300
 strips, so the next run records what the sampler saw. All 104 automated tests pass. The corrected
 route speed has not yet been exercised in a live run.
+
+The fourth live report, `run-iel5zdja` on November 29, reached Pepper Patch after the haste fix,
+placed the Supreme Saturator, and raised Pollen to about 1.7 million in 54 seconds of gathering.
+The character then walked to the upper-left corner and gathered against the wall until the user
+stopped the run. The port's drift compensation searched the whole frame for the saturator at
+tolerance 30 and kept the first 25 row-major matches. In every frame of the run all 25 were in the
+buff bar at the top left, so compensation held W and A for up to six seconds after each pattern.
+Upstream `nm_LocateSprinkler` captures from 75 pixels below the HUD offset, uses variation 50,
+searches outwards from the centre, and adds the winter template only during Beesmas.
+`nm_fieldDriftCompensation` releases each axis key once that axis enters the centre box, stops
+after about six seconds, and waits half a second for a lost saturator to reappear. Upstream skips it
+for the Stationary pattern. The port now follows all of this, with the nearest match to the centre
+of the captured area standing in for the pinwheel order. On the saved frames of all four reports,
+the new search finds only the placed saturator, at (1315, 739) inside the centre box right after
+placement, and nothing in the buff bar. One search takes about 6 ms. Window capture latency
+during compensation was not measured, because Sober was closed. A slow frame can only make the
+character overshoot the centre box, since keys are released at the box edge and never reversed.
+All 112 automated tests pass. Compensation has not yet been exercised in a live run.
