@@ -439,8 +439,8 @@ class Engine:
         return match.x, match.y
 
     def drift(self, field):
-        """Port of nm_fieldDriftCompensation, which upstream skips for Stationary."""
-        if field.pattern.lower() == 'stationary':
+        """Recenter on the Supreme Saturator when enabled for the gathering pattern."""
+        if not field.drift_compensation or field.pattern.lower() == 'stationary':
             return
         h, w = self.shape[:2]
         up, down, left, right = h//2.14, h//1.88, w//2.14, w//1.88

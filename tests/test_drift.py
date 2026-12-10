@@ -85,6 +85,11 @@ class DriftTests(TestCase):
         self.engine.drift(Field(name='pepper', pattern='Stationary'))
         self.engine.locate_sprinkler.assert_not_called()
 
+    def test_disabled_compensation_skips_capture(self):
+        self.field.drift_compensation = False
+        self.engine.drift(self.field)
+        self.engine.motion.key.assert_not_called()
+
 
 if __name__ == '__main__':
     main()

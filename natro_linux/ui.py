@@ -151,11 +151,28 @@ class FieldEditor(QGroupBox):
         self.invert_fb.setChecked(value.invert_fb)
         self.invert_lr = QCheckBox('Влево / вправо')
         self.invert_lr.setChecked(value.invert_lr)
+        self.drift_compensation = QCheckBox('Компенсация дрейфа')
+        self.drift_compensation.setChecked(value.drift_compensation)
         for label, widget in [('Поле', self.name), ('Паттерн', self.pattern), ('Минуты', self.minutes), ('Размер', self.size), ('Повторы', self.repetitions), ('Порог рюкзака, %', self.backpack), ('Поворот камеры', self.rotate), ('Возврат', self.return_method), ('Клавиша спринклера', self.sprinkler_key), ('Количество', self.sprinkler_count), ('Инверсия', self.invert_fb), ('', self.invert_lr)]:
             form.addRow(label, widget)
+        form.addRow(self.drift_compensation)
 
     def value(self):
-        return Field(name=self.name.currentText(), pattern=self.pattern.currentText(), minutes=self.minutes.value(), size=self.size.value(), repetitions=self.repetitions.value(), backpack_limit=self.backpack.value(), rotate=self.rotate.value(), return_method=self.return_method.currentText(), sprinkler_key=self.sprinkler_key.currentText(), sprinkler_count=self.sprinkler_count.value(), invert_fb=self.invert_fb.isChecked(), invert_lr=self.invert_lr.isChecked())
+        return Field(
+            name=self.name.currentText(),
+            pattern=self.pattern.currentText(),
+            minutes=self.minutes.value(),
+            size=self.size.value(),
+            repetitions=self.repetitions.value(),
+            backpack_limit=self.backpack.value(),
+            rotate=self.rotate.value(),
+            return_method=self.return_method.currentText(),
+            sprinkler_key=self.sprinkler_key.currentText(),
+            sprinkler_count=self.sprinkler_count.value(),
+            invert_fb=self.invert_fb.isChecked(),
+            invert_lr=self.invert_lr.isChecked(),
+            drift_compensation=self.drift_compensation.isChecked(),
+        )
 
 
 class MainWindow(QMainWindow):
@@ -239,6 +256,9 @@ class MainWindow(QMainWindow):
             row.addWidget(editor)
             self.editors.append(editor)
         layout.addLayout(row)
+        drift_warning = QLabel('Для компенсации дрейфа нужен Supreme Saturator. Отключи её, если используешь другой спринклер.')
+        drift_warning.setWordWrap(True)
+        layout.addWidget(drift_warning)
         note = QLabel('Рюкзак распознаётся по цвету индикатора BSS. В калибровке можно задать область полосы вручную. Номер улья должен совпадать с занятым ульем в игре.')
         note.setWordWrap(True)
         layout.addWidget(note)

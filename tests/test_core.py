@@ -216,7 +216,7 @@ class PersistenceTests(unittest.TestCase):
     def test_roundtrip_and_validation(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)/'config.json'
-            c = Config(fields=[Field(name='rose', pattern='Squares', rotate=-2)])
+            c = Config(fields=[Field(name='rose', pattern='Squares', rotate=-2, drift_compensation=False)])
             c.save(path)
             self.assertEqual(c, Config.load(path))
             c.base_speed = float('nan')

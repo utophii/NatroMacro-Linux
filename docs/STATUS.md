@@ -1,6 +1,6 @@
 # Port status
 
-Updated November 29, 2026. The full port is not yet complete.
+Updated December 10, 2026. The full port is not yet complete.
 
 | Component | Implementation | Confirmed checks |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Updated November 29, 2026. The full port is not yet complete.
 | Memory Match | Five games, memory of revealed cards, pair selection, waiting for stable reveals, handling disappearing pairs | The window and 16 closed cards were recognized in the user's screenshot. Failed clicks and disappearing pairs were tested. A complete in-game run has not yet been verified |
 | Planters | 17 field tables, 12 types, fixed fields and nectar-based selection, timers, placement, harvesting, tracking uncertain outcomes | Formulas, selection without duplicates, persistence across restarts, cancellation and rejected placement with simulated responses |
 | Quests | Tables for 72 Polar Bear, Black Bear, Bucko Bee, and Riley Bee quests, reading visible titles and progress bars | Four quests and their objectives were recognized in the user's screenshot |
-| Interface | Fields, general settings, items, planters, diagnostics, log | Offscreen Qt launch, saving and restoring settings |
+| Interface | Fields, general settings, items, planters, diagnostics, log. The Fields tab has a drift compensation toggle per field and warns that compensation requires the Supreme Saturator | Offscreen Qt launch, saving and restoring each field's compensation setting, and enabled defaults for older configurations |
 
 ## Remaining work
 
@@ -22,8 +22,6 @@ Updated November 29, 2026. The full port is not yet complete.
   and screenshots for review. Pointer checks passed visual review in the first live run.
   The main cycle still needs a complete run. The fourth live run reached the field and
   gathered, then drift compensation steered into a wall, see below.
-- Add the upstream per-field Field Drift Compensation setting and its Supreme Saturator warning.
-  The port currently applies compensation to every pattern except Stationary.
 - Add Beesmas detection so the winter saturator template is searched during that event, as upstream does.
 - Audit other ported image searches that use a non-default upstream `SearchDirection`, such as
   inventory search, dialogs, yes and no buttons, and planter progress bars. Only buff detection

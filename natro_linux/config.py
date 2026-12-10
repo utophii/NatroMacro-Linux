@@ -53,6 +53,7 @@ class Field:
     backpack_limit: float = 95
     sprinkler_key: str = '1'
     sprinkler_count: int = 1
+    drift_compensation: bool = True
 
     def validate(self):
         if self.name not in FIELDS or self.pattern not in PATTERNS:
@@ -70,6 +71,8 @@ class Field:
             raise ValueError('return_method must be walk or reset')
         if self.sprinkler_key not in tuple('1234567890') + ('',):
             raise ValueError('Invalid sprinkler hotbar key')
+        if type(self.drift_compensation) is not bool:
+            raise ValueError('drift_compensation must be boolean')
 
 
 @dataclass
