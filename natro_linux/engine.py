@@ -170,10 +170,11 @@ class Engine:
         return self.vision.has(frame, name, tolerance, self.top(frame) if top else None)
 
     def wait_for(self, predicate, timeout, interval=.2):
+        """Return the first truthy result, including a match from that frame, or False on timeout."""
         deadline = self.motion.now() + timeout
         while self.motion.now() < deadline:
-            if predicate(self.frame(fresh=True)):
-                return True
+            if result := predicate(self.frame(fresh=True)):
+                return result
             self.motion.wait(interval)
         return False
 
@@ -247,17 +248,15 @@ class Engine:
         Inventory(self).open()
         for _ in range(20):
             frame = self.frame(fresh=True)
-            match = self.vision.find(frame, 'general/dialog', 10)
-            if not match:
+            m = self.vision.dialog_match(frame, 'dialog')
+            if not m:
                 break
-            m = match[0]
             self.click(m.x + m.width/2, max(0, m.y-15))
             self.motion.wait(.15)
         frame = self.frame(fresh=True)
-        for name in ('general/no', 'general/closegui'):
-            found = self.vision.find(frame, name, 5)
-            if found:
-                m = found[0]
+        for name in ('no', 'closegui'):
+            m = self.vision.dialog_match(frame, name)
+            if m:
                 self.click(m.x+m.width/2, m.y+m.height/2)
                 self.motion.wait(.2)
         frame = self.frame(fresh=True)

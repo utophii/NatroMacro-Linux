@@ -31,6 +31,18 @@ class Inventory:
             e.motion.wait(.5)
         raise DetectionError(f'Не удалось переключить вкладку игры: {tab}')
 
+    def visible_item(self, frame, key):
+        start = self.engine.config.ui_offset+150
+        height = frame.shape[0]-start
+        if height <= 80:
+            raise DetectionError('Недостаточно места для инвентаря')
+        region = (0, start, min(306, frame.shape[1]), height)
+        # nm_InventorySearch scans labels by column regardless of scroll direction.
+        found = self.engine.vision.find(frame, key, 10, region, direction=5)
+        if found:
+            return (30, found[0].y+40)
+        return None
+
     def find(self, name, direction='down', max_scrolls=70):
         e = self.engine
         key = 'inventory/' + name.lower().replace(' ', '')
@@ -41,16 +53,9 @@ class Inventory:
         e.move_pointer(30, e.config.ui_offset+200)
         # First inspect the visible area, then return to the start and scan.
         for attempt in range(max_scrolls):
-            frame = e.frame(fresh=True)
-            start = e.config.ui_offset+150
-            height = frame.shape[0]-start
-            if height <= 80:
-                raise DetectionError('Недостаточно места для инвентаря')
-            region = (0, start, min(306, frame.shape[1]), height)
-            found = e.vision.find(frame, key, 10, region)
-            if found:
-                # Upstream templates identify the item label, icon is at x=30.
-                return (30, found[0].y+40)
+            position = self.visible_item(e.frame(fresh=True), key)
+            if position:
+                return position
             e.move_pointer(30, e.config.ui_offset+200)
             if attempt == 0:
                 for _ in range(10):
@@ -71,10 +76,10 @@ class Inventory:
         e.drag(position, (frame.shape[1]/2, frame.shape[0]/2))
         e.motion.wait(.3)
         if confirm:
-            if not e.wait_for(lambda f: e.has('general/yes', f, 5), 5):
+            match = e.wait_for(lambda f: e.vision.dialog_match(f, 'yes'), 5)
+            if not match:
                 raise DetectionError(f'Подтверждение использования {name} не найдено')
-            match = e.vision.find(e.frame(fresh=True), 'general/yes', 5)[0]
             e.click(match.x+match.width/2, match.y+match.height/2)
-            if not e.wait_for(lambda f: not e.has('general/yes', f, 5), 5):
+            if not e.wait_for(lambda f: not e.vision.dialog_match(f, 'yes'), 5):
                 raise DetectionError('Диалог подтверждения не закрылся')
         self.open()

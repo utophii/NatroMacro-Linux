@@ -204,6 +204,21 @@ class Vision:
     def has(self, frame, name, tolerance=8, region=None):
         return bool(self.find(frame, name, tolerance, region))
 
+    def dialog_match(self, frame, name):
+        """Select the same dialog or button as upstream when several match."""
+        h, w = frame.shape[:2]
+        if name == 'dialog':
+            region = (w//2-50, 2*h//3, 100, h//3)
+            matches = self.find(frame, 'general/dialog', 10, region, direction=3)
+        elif name == 'closegui':
+            matches = self.find(frame, 'general/closegui', 5)
+        else:
+            # Scan the bottom row first, from the left for Yes and the right for No.
+            region = (w//2-250, h//2-52, 500, 150)
+            direction = {'yes': 2, 'no': 3}[name]
+            matches = self.find(frame, 'general/'+name, 5, region, direction=direction)
+        return matches[0] if matches else None
+
     def hud_offset(self, frame):
         # Port of GetYOffset in lib/Roblox.ahk, including the fill rejection.
         h, w = frame.shape[:2]

@@ -1,6 +1,6 @@
 # Port status
 
-Updated December 10, 2026. The full port is not yet complete.
+Updated December 14, 2026. The full port is not yet complete.
 
 | Component | Implementation | Confirmed checks |
 | --- | --- | --- |
@@ -23,17 +23,30 @@ Updated December 10, 2026. The full port is not yet complete.
   The main cycle still needs a complete run. The fourth live run reached the field and
   gathered, then drift compensation steered into a wall, see below.
 - Add Beesmas detection so the winter saturator template is searched during that event, as upstream does.
-- Audit other ported image searches that use a non-default upstream `SearchDirection`, such as
-  inventory search, dialogs, yes and no buttons, and planter progress bars. Only buff detection
-  follows the upstream direction so far.
 - Automatic quest completion and turn-in, quest log scrolling, Brown Bear, and Honey Bee.
 - Enemies, Vicious Bee, night events, Mondo Chick, and seasonal events.
 - Boosters and related gathering priority scenarios.
-- Full Planters+ parity, manual field rotations, glitter, Puffshroom mode, and importing existing planters.
+- Full Planters+ parity, reading growth bars, manual field rotations, glitter, Puffshroom mode, and importing existing planters.
 - Fixing and validating reconnection in the game. The current preliminary implementation is disabled by default.
 - Verifying interruption of long patterns when the backpack fills or game events occur during a pattern.
 - Webhooks, charts, and full parity with the original statistics.
 - Arch packaging, application menu integration, and validation of the installed build.
+
+## Image search audit
+
+Inventory labels now use upstream direction 5, selecting the top match in the leftmost column
+regardless of scroll direction. Dialogs and No buttons use direction 3, selecting the rightmost
+match on the bottom row. Yes uses direction 2, selecting the leftmost match on that row.
+The searches use upstream's dialog and confirmation regions. Presence checks that only need
+a yes or no answer can stop at any match.
+
+Upstream also uses direction 2 to locate the bottom of the inventory and directions 5 and 8
+to measure planter growth bars. The port currently scans the available inventory height
+and schedules harvests with timers. These two measurements remain unported.
+
+Tests with competing copies of the original templates verify the selection order. All 17 item
+positions found in three saved inventory captures were unchanged. None of the 24 saved phase
+frames produced a dialog or confirmation match. Live button selection remains unverified.
 
 ## Validation limitations
 

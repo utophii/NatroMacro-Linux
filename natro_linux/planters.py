@@ -202,16 +202,12 @@ class Planters:
         return None
 
     def confirm(self, name='yes'):
-        frame = self.e.frame(fresh=True)
-        h, w = frame.shape[:2]
-        region = (max(0, w//2-250), max(0, h//2-100), min(w, 500), min(h, 250))
-        matches = self.e.vision.find(frame, 'general/'+name, 5, region)
-        if not matches:
+        m = self.e.vision.dialog_match(self.e.frame(fresh=True), name)
+        if not m:
             return False
-        m = matches[0]
         self.e.click(m.x+m.width/2, m.y+m.height/2)
         self.e.move_pointer(350, self.e.config.ui_offset+100)
-        return self.e.wait_for(lambda f: not self.e.vision.has(f, 'general/'+name, 5, region), 5)
+        return self.e.wait_for(lambda f: not self.e.vision.dialog_match(f, name), 5)
 
     def place(self, choice):
         e = self.e
@@ -225,7 +221,7 @@ class Planters:
         try:
             frame = e.frame()
             e.drag(position, (frame.shape[1]/2, frame.shape[0]/2))
-            if not e.wait_for(lambda f: e.has('general/yes', f, 5), 5) or not self.confirm():
+            if not e.wait_for(lambda f: e.vision.dialog_match(f, 'yes'), 5) or not self.confirm():
                 raise DetectionError('Установка плантатора не подтверждена')
             for _ in range(10):
                 e.motion.wait(.15)
@@ -280,16 +276,16 @@ class Planters:
         try:
             e.motion.press('e')
             e.motion.wait(.5)
-            if self.settings.harvest == 'full' and self.settings.mode == 'auto' and e.has('general/no', tolerance=5):
+            if self.settings.harvest == 'full' and self.settings.mode == 'auto' and e.vision.dialog_match(e.frame(), 'no'):
                 if not self.confirm('no'):
                     raise DetectionError('Не удалось отменить сбор незрелого плантатора')
                 row.update(phase='growing', due=e.state.clock()+600)
                 e.state.save()
                 return
-            if e.has('general/yes', tolerance=5) and not self.confirm():
+            if e.vision.dialog_match(e.frame(), 'yes') and not self.confirm():
                 raise DetectionError('Не удалось подтвердить сбор плантатора')
             if not e.wait_for(lambda f: not e.has('general/e_button', f, 10, True)
-                              and not e.has('general/yes', f, 5), 5):
+                              and not e.vision.dialog_match(f, 'yes'), 5):
                 raise DetectionError('Плантатор не подтвердил сбор')
             e.motion.wait(1)
             if self.settings.gather_loot:
