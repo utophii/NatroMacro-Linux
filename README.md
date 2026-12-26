@@ -26,6 +26,13 @@ The macro focuses Sober. Execution stops if the game loses focus.
 After resuming from a pause, the cycle restarts from the hive. The native helper releases held keys
 and buttons when the connection closes or the executor sends no messages for two seconds.
 
+If any field uses drift compensation with a moving pattern, the macro checks
+[NatroTeam's Beesmas flag](https://raw.githubusercontent.com/NatroTeam/.github/main/data/beesmas.txt)
+once per run in the background. During Beesmas, it looks for both the standard and winter
+Supreme Saturator and selects the match nearest the centre of the search area.
+If the check fails or is still pending when gathering starts, the macro logs the failure
+and uses only the standard template for that run.
+
 Movement buffs are read in a separate thread, so Niri capture does not block key release at the end
 of a movement step. If the data is more than two seconds old, movement stops with an error.
 Speed entries in the log show the calculated value and changes in detected buffs, not a measurement

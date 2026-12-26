@@ -55,6 +55,10 @@ class Field:
     sprinkler_count: int = 1
     drift_compensation: bool = True
 
+    @property
+    def uses_drift_compensation(self):
+        return self.drift_compensation and self.pattern.lower() != 'stationary'
+
     def validate(self):
         if self.name not in FIELDS or self.pattern not in PATTERNS:
             raise ValueError('Unknown field or pattern')

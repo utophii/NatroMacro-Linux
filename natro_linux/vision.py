@@ -204,6 +204,24 @@ class Vision:
     def has(self, frame, name, tolerance=8, region=None):
         return bool(self.find(frame, name, tolerance, region))
 
+    def sprinkler_position(self, frame, offset, beesmas_active):
+        """Port of nm_LocateSprinkler. Returns the saturator's top-left corner or None."""
+        h, w = frame.shape[:2]
+        # Buff icons above this line can match the saturator.
+        top = offset + 75
+        if top >= h:
+            return None
+        region = (0, top, w, h-top)
+        matches = self.find(frame, 'fdc/saturator', 50, region, limit=100000)
+        if beesmas_active:
+            matches.extend(self.find(frame, 'fdc/saturatorws', 50, region, limit=100000))
+        if not matches:
+            return None
+        # Approximate upstream's centre-out pinwheel across all active templates.
+        cx, cy = w/2, top + (h-top)/2
+        match = min(matches, key=lambda m: (m.x-cx)**2 + (m.y-cy)**2)
+        return match.x, match.y
+
     def dialog_match(self, frame, name):
         """Select the same dialog or button as upstream when several match."""
         h, w = frame.shape[:2]

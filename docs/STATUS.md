@@ -1,6 +1,6 @@
 # Port status
 
-Updated December 14, 2026. The full port is not yet complete.
+Updated December 26, 2026. The full port is not yet complete.
 
 | Component | Implementation | Confirmed checks |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Updated December 14, 2026. The full port is not yet complete.
 | Wayland input | Virtual keyboard and pointer, key and button release, connection monitoring | November 24 live run opened and closed inventory by clicking. Five cursor screenshots visually agree with their targets at capture scale 1 on DP-2. Other layouts remain unverified |
 | Routes and patterns | 91 routes and 12 patterns translated from AHK to Python | 2472 combinations of route, movement method, hive slot, and bee count completed without leaving keys held |
 | Images | 248 original PNGs and embedded templates, 1050 names | All original PNGs match the pinned Git tree, all templates decode |
+| Drift compensation | Checks NatroTeam's Beesmas flag once per run and adds the winter Supreme Saturator template only when active | Live flag request, offline fallback, both templates and 24 saved frames. Live winter gathering remains unverified |
 | Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. The November 29 runs recognized the hive prompt live. The fourth run reached Pepper Patch, placed the sprinkler, and collected pollen, but drift compensation walked the character into the field's upper-left wall. A complete in-game cycle still needs a new run |
 | Items | Wealth Clock and six dispensers, hotbar slots | Routes and timers, receiving rewards in the game has not yet been verified |
 | Memory Match | Five games, memory of revealed cards, pair selection, waiting for stable reveals, handling disappearing pairs | The window and 16 closed cards were recognized in the user's screenshot. Failed clicks and disappearing pairs were tested. A complete in-game run has not yet been verified |
@@ -22,7 +23,6 @@ Updated December 14, 2026. The full port is not yet complete.
   and screenshots for review. Pointer checks passed visual review in the first live run.
   The main cycle still needs a complete run. The fourth live run reached the field and
   gathered, then drift compensation steered into a wall, see below.
-- Add Beesmas detection so the winter saturator template is searched during that event, as upstream does.
 - Automatic quest completion and turn-in, quest log scrolling, Brown Bear, and Honey Bee.
 - Enemies, Vicious Bee, night events, Mondo Chick, and seasonal events.
 - Boosters and related gathering priority scenarios.
@@ -47,6 +47,13 @@ and schedules harvests with timers. These two measurements remain unported.
 Tests with competing copies of the original templates verify the selection order. All 17 item
 positions found in three saved inventory captures were unchanged. None of the 24 saved phase
 frames produced a dialog or confirmation match. Live button selection remains unverified.
+
+The Beesmas check read `1` from NatroTeam's `beesmas.txt`. With DNS blocked, the engine logged
+one failure and kept the standard template. Replaying all 24 saved phase frames in both modes
+found the placed saturator at (1315, 739) in Pepper Patch. The winter template also matched
+seven connection or menu frames, where drift compensation does not run. These captures do
+not show a winter saturator. Tests use the bundled winter image to check the HUD cutoff and
+selection between competing templates.
 
 ## Validation limitations
 

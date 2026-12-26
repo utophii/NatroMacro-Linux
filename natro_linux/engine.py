@@ -2,6 +2,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import asdict
 import time
+from .beesmas import start_beesmas_check
 from .config import Config, validate_server_url, atomic_json
 from .motion import Motion, Control, Cancelled, RestartCycle
 from .platform import Niri, NativeInput, Capture, PlatformError, FocusLost, GeometryUnavailable, command
@@ -41,6 +42,8 @@ class Engine:
         self.shape = None
         self.output = None
         self.buff_sampler = None
+        self.beesmas_active: bool | None = None
+        self._beesmas_check = None
         # Optional evidence hook, called from the buff sampler thread.
         self.buff_observer = None
 
@@ -147,6 +150,25 @@ class Engine:
         frame = initial_frame
         if frame.shape[0] < 400 or frame.shape[1] < 600:
             raise DetectionError('Окно игры слишком маленькое для шаблонов Natro')
+        if (self.beesmas_active is None and self._beesmas_check is None
+                and any(f.uses_drift_compensation for f in self.config.fields)):
+            self._beesmas_check = start_beesmas_check()
+
+    def finish_beesmas_check(self):
+        if self._beesmas_check is None:
+            return
+        # Settle on one set of templates before gathering, without delaying input.
+        try:
+            self.beesmas_active = self._beesmas_check.result(timeout=0)
+        except Exception as exc:
+            self.beesmas_active = False
+            reason = str(exc) or 'истекло время ожидания'
+            self.status('Beesmas', f'Не удалось проверить событие ({reason}). '
+                        'Используется только обычный шаблон спринклера.')
+        else:
+            self.status('Beesmas', 'Событие активно' if self.beesmas_active else 'Событие неактивно')
+        finally:
+            self._beesmas_check = None
 
     def frame(self, fresh=False):
         self.motion.checkpoint()
@@ -420,26 +442,11 @@ class Engine:
             self.motion.move(distance, opposite[key])
 
     def locate_sprinkler(self):
-        """Port of nm_LocateSprinkler. Returns the saturator's top-left corner or None."""
-        frame = self.frame(fresh=True)
-        h, w = frame.shape[:2]
-        # Upstream captures from 75 pixels below the HUD offset. Buff icons
-        # above that line match the saturator template.
-        top = self.config.ui_offset + 75
-        if top >= h:
-            return None
-        matches = self.vision.find(frame, 'fdc/saturator', 50, (0, top, w, h-top), limit=100000)
-        if not matches:
-            return None
-        # Upstream searches a pinwheel outwards from the centre of the captured
-        # area and takes the first hit, which approximates the nearest match.
-        cx, cy = w/2, top + (h-top)/2
-        match = min(matches, key=lambda m: (m.x-cx)**2 + (m.y-cy)**2)
-        return match.x, match.y
+        return self.vision.sprinkler_position(self.frame(fresh=True), self.config.ui_offset, self.beesmas_active)
 
     def drift(self, field):
         """Recenter on the Supreme Saturator when enabled for the gathering pattern."""
-        if not field.drift_compensation or field.pattern.lower() == 'stationary':
+        if not field.uses_drift_compensation:
             return
         h, w = self.shape[:2]
         up, down, left, right = h//2.14, h//1.88, w//2.14, w//1.88
@@ -501,6 +508,7 @@ class Engine:
         self.sprinklers(field)
         if field.rotate:
             self.motion.press('.' if field.rotate > 0 else ',', abs(field.rotate))
+        self.finish_beesmas_check()
         self.status('Сбор', field.name)
         start = self.motion.now()
         packs = deque(maxlen=6)

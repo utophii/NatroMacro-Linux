@@ -5,9 +5,21 @@ from unittest.mock import Mock
 
 import numpy as np
 
+from natro_linux.beesmas import parse_beesmas_flag
 from natro_linux.config import Config, Field
 from natro_linux.engine import Engine
 from natro_linux.scheduler import State
+
+
+class BeesmasFlagTests(TestCase):
+    def test_upstream_flag_ignores_surrounding_whitespace(self):
+        self.assertTrue(parse_beesmas_flag(b'1\n'))
+        self.assertFalse(parse_beesmas_flag(b' \t0\r\n'))
+
+    def test_invalid_or_oversized_flags_are_rejected(self):
+        for data in (b'', b'2', b'10', b'0\n1', b'<html>', b'1' + b' ' * 64):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                parse_beesmas_flag(data)
 
 
 class DriftTests(TestCase):
@@ -23,14 +35,17 @@ class DriftTests(TestCase):
         self.engine.input = Mock()
         self.field = Field(name='pepper', pattern='e_lol')
 
-    def frame_with_saturator(self, x, y):
+    def frame_with_saturator(self, x, y, name='fdc/saturator'):
         frame = np.zeros((1390, 2560, 4), dtype=np.uint8)
         frame[:, :, 3] = 255
-        template = self.engine.vision.templates.get('fdc/saturator')
+        self.place_saturator(frame, x, y, name)
+        return frame
+
+    def place_saturator(self, frame, x, y, name):
+        template = self.engine.vision.templates.get(name)
         h, w = template.shape[:2]
         ink = template[:, :, 3] > 0
         frame[y:y+h, x:x+w][ink] = template[ink]
-        return frame
 
     def pressed(self):
         return [(c.args[0], c.args[1]) for c in self.engine.motion.key.call_args_list]
@@ -46,12 +61,26 @@ class DriftTests(TestCase):
 
     def test_nearest_saturator_to_capture_centre_wins(self):
         frame = self.frame_with_saturator(100, 1200)
-        template = self.engine.vision.templates.get('fdc/saturator')
-        ink = template[:, :, 3] > 0
-        h, w = template.shape[:2]
-        frame[600:600+h, 1100:1100+w][ink] = template[ink]
+        self.place_saturator(frame, 1100, 600, 'fdc/saturator')
         self.engine.frame = Mock(return_value=frame)
         self.assertEqual((1100, 600), self.engine.locate_sprinkler())
+
+    def test_winter_saturator_requires_active_beesmas(self):
+        frame = self.frame_with_saturator(400, 300, 'fdc/saturatorws')
+        locate = self.engine.vision.sprinkler_position
+        self.assertIsNone(locate(frame, 22, beesmas_active=False))
+        self.assertEqual((400, 300), locate(frame, 22, beesmas_active=True))
+
+    def test_winter_saturator_respects_hud_offset(self):
+        frame = self.frame_with_saturator(400, 96, 'fdc/saturatorws')
+        self.assertIsNone(self.engine.vision.sprinkler_position(frame, 22, beesmas_active=True))
+
+    def test_beesmas_selects_nearest_across_both_templates(self):
+        for near, far in [('fdc/saturatorws', 'fdc/saturator'), ('fdc/saturator', 'fdc/saturatorws')]:
+            with self.subTest(near=near):
+                frame = self.frame_with_saturator(100, 200, far)
+                self.place_saturator(frame, 1280, 740, near)
+                self.assertEqual((1280, 740), self.engine.vision.sprinkler_position(frame, 22, beesmas_active=True))
 
     def test_moves_each_axis_until_it_enters_the_centre_box(self):
         # Box is x 1196..1361, y 649..739 for 2560x1390.
