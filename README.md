@@ -52,6 +52,32 @@ python -m natro_linux stop
 You can bind these commands to keyboard shortcuts in your Niri configuration.
 The application does not modify the compositor configuration automatically.
 
+## Automatic rejoin
+
+Start the macro in BSS with your hive already claimed. Under **Настройки → Автоперезаход**,
+choose **Публичный сервер** or **VIP-сервер**. The default is **Выключен**.
+For VIP, paste a Roblox server invitation into **Ссылка на VIP**. The macro accepts
+`https://www.roblox.com/share?code=…&type=Server` and BSS game URLs with
+`?privateServerLinkCode=…`. Both codes must contain 32 letters or digits.
+The link is stored in the local configuration file. Keep that file private.
+For CLI runs set `reconnect` to `true` and use an empty `server_url` for public servers.
+
+If Sober closes or Roblox disconnects, the macro releases input, closes the tracked
+window if it is still open, then starts Sober through Flatpak. It checks the disconnect
+dialog and watches for new disconnect messages in Sober's local log when available.
+Switching focus away from an open game still stops the macro. Keep only one Sober
+window open. To leave the game intentionally, stop the macro first.
+
+Each attempt allows up to two minutes for BSS to load. After three failed VIP attempts
+the macro tries public servers up to three times. Public mode goes straight to those
+three attempts. After the BSS interface stabilizes, the macro checks your preferred
+hive first and looks for a free one if necessary. It resumes the interrupted field
+from the confirmed hive. The slot used for routes changes only for the current game
+session. The next rejoin starts with the saved server and hive preference.
+
+Automatic rejoin is experimental. The full disconnect, launch and hive claim sequence
+has not yet been verified in a live game.
+
 ## Checking image recognition
 
 ```bash
@@ -124,6 +150,12 @@ A fallback reset during the walking return is a failed check even if conversion 
 Exit code 0 means evidence is ready for review, exit code 1 means failure, cancellation, or timeout.
 
 ## Memory Match
+
+The solver checks the grid of 16 or 20 cards as well as the window title. This lets it
+recognize the board when Sober renders the title in a different font. If neither the board
+nor the E prompt appears within five seconds of reaching a machine, the macro skips that
+game and retries after five minutes. It does not record a completed game. If the board
+cannot be confirmed after pressing E, the macro still stops before clicking any cards.
 
 If a card does not reveal or its item cannot be read, the solver continues with other cards.
 Unread cards are not stored as items and can be revisited after the others. A failed read does

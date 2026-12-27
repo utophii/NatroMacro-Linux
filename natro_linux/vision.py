@@ -10,6 +10,10 @@ from .config import DATA
 from .motion import Buffs
 
 
+class DetectionError(RuntimeError):
+    pass
+
+
 def rgba(image: QImage):
     image = image.convertToFormat(QImage.Format.Format_RGBA8888)
     return np.frombuffer(image.constBits(), dtype=np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width()*4].reshape(image.height(), image.width(), 4).copy()
@@ -219,6 +223,27 @@ class Vision:
 
     def has(self, frame, name, tolerance=8, region=None):
         return bool(self.find(frame, name, tolerance, region))
+
+    def disconnected(self, frame):
+        # The upstream bitmap is a two-tone button edge. Only the centre
+        # dialog may trigger a restart, never a similar edge in a sidebar.
+        height, width = frame.shape[:2]
+        x, y = max(0, width//2-200), max(0, height//2-140)
+        return self.has(frame, 'general/disconnected', 15, (x, y, min(width, 400), min(height, 280)))
+
+    def claim_hive(self, frame, offset):
+        """Check the E key and the Claim Hive lettering in the same prompt."""
+        middle = frame.shape[1]//2
+        top = offset + 36
+        if not self.has(frame, 'general/e_button', 15, (middle-200, top, 150, 70)):
+            return False
+        region = (middle-110, top, 280, 70)
+        for m in self.find(frame, 'reconnect/claimhive', 8, region, limit=8):
+            # The transparent spaces between strokes also match solid white.
+            area = frame[m.y:m.y+m.height, m.x:m.x+m.width, :3]
+            if (area.min(2) >= 235).mean() < .75:
+                return True
+        return False
 
     def sprinkler_position(self, frame, offset, beesmas_active):
         """Port of nm_LocateSprinkler. Returns the saturator's top-left corner or None."""

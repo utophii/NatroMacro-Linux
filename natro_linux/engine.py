@@ -1,21 +1,16 @@
 from __future__ import annotations
 from collections import deque
 from dataclasses import asdict
+from threading import Event
 import time
 from .beesmas import start_beesmas_check
-from .config import Config, validate_server_url, atomic_json
+from .buff_sampler import BuffSampler
+from .config import Config, atomic_json
 from .motion import Motion, Control, Cancelled, RestartCycle
-from .platform import Niri, NativeInput, Capture, PlatformError, FocusLost, GeometryUnavailable, command
+from .platform import Niri, NativeInput, Capture, PlatformError, FocusLost, GeometryUnavailable
+from .reconnect import Disconnected, Reconnector, SoberLog
 from .scheduler import COLLECTIONS, State
-from .vision import Vision
-
-
-class DetectionError(RuntimeError):
-    pass
-
-
-class Disconnected(DetectionError):
-    pass
+from .vision import DetectionError, Vision
 
 
 class Engine:
@@ -42,6 +37,7 @@ class Engine:
         self.shape = None
         self.output = None
         self.buff_sampler = None
+        self.session_log = None
         self.beesmas_active: bool | None = None
         self._beesmas_check = None
         # Optional evidence hook, called from the buff sampler thread.
@@ -89,6 +85,8 @@ class Engine:
         # game frame. Retry before creating any input device.
         for attempt in range(3):
             frame = self.capture.frame()
+            if self.config.reconnect:
+                self.check_disconnected(frame)
             offset = self.vision.hud_offset(frame)
             if offset is not None:
                 return frame, offset
@@ -101,36 +99,92 @@ class Engine:
     def connect(self):
         self.status('Подключение', 'Sober / Niri')
         window = self.niri.select(self.config.app_id, self.config.window_id)
-        self.window_id = window['id']
+        self.attach_window(window['id'])
+        self.start_session(*self.preflight_frame())
+
+    def attach_window(self, window_id):
+        self.window_id = window_id
+        self.session_log = SoberLog() if self.config.reconnect else None
         self.niri.focus(self.window_id)
         if self.control.stopped.wait(.4):
             raise Cancelled()
-        window = self.niri.require_focus(self.window_id)
-        self.output, _ = self.niri.output(window)
+        self.niri.require_focus(self.window_id)
         self.capture = Capture(self.niri, self.window_id, self.config.capture_scale)
-        initial_frame, detected_offset = self.preflight_frame()
+
+    def window_closed(self):
+        return (self.window_id is not None
+                and all(w['id'] != self.window_id for w in self.niri.windows(self.config.app_id)))
+
+    def close_session(self):
+        try:
+            if self.input:
+                self.input.close()
+        finally:
+            self.input = self.motion = None
+            if self.buff_sampler:
+                self.buff_sampler.close()
+                self.buff_sampler = None
+            self.at_hive = self.camera_down = False
+            self.session_log = None
+            self.capture = self.cached_frame = self.shape = self.output = None
+            self.frame_time = -1.
+
+    def start_session(self, initial_frame, detected_offset):
+        if initial_frame.shape[0] < 400 or initial_frame.shape[1] < 600:
+            raise DetectionError('Окно игры слишком маленькое для шаблонов Natro')
+        self.output = self.capture.output
+        self.cached_frame = initial_frame
+        self.frame_time = time.monotonic()
+        self.shape = initial_frame.shape
         self.config.ui_offset = detected_offset
         self.status('Распознано', f'BSS, смещение UI {detected_offset}, захват {self.capture.backend}')
+        disconnected = Event()
+
+        def check_focus():
+            self.niri.require_focus(self.window_id)
+            if disconnected.is_set():
+                raise Disconnected('Roblox потерял соединение')
+
+        check_focus()
         self.input = NativeInput(self.output)
-        self.motion = Motion(self.input, self.config, self.control, lambda: self.niri.require_focus(self.window_id))
+        self.motion = Motion(self.input, self.config, self.control, check_focus)
         self.motion.cannon_handler = self.goto_cannon
-        if self.config.dynamic_speed:
-            from .buff_sampler import BuffSampler
-            # Separate capture state prevents concurrent geometry/cache mutation.
-            buff_capture = Capture(self.niri, self.window_id, self.config.capture_scale)
-            buff_vision = Vision()
-            offset, shape, output = detected_offset, initial_frame.shape, self.output
-            def read_buffs():
-                pixels = buff_capture.frame()
-                if pixels.shape != shape or buff_capture.output != output:
-                    raise DetectionError('Окно изменилось при чтении баффов. Перезапусти макрос.')
-                value = buff_vision.buffs(pixels, offset)
-                if self.buff_observer is not None:
-                    self.buff_observer(pixels, offset, value)
-                return value
-            initial_buffs = buff_vision.buffs(initial_frame, offset)
+        if self.config.dynamic_speed or self.config.reconnect:
+            self.start_sampler(initial_frame, disconnected)
+        if (self.beesmas_active is None and self._beesmas_check is None
+                and any(f.uses_drift_compensation for f in self.config.fields)):
+            self._beesmas_check = start_beesmas_check()
+
+    def start_sampler(self, initial_frame, disconnected):
+        # Reuse the background capture during long walks and timed waits.
+        # A late read from an old window can only signal its own session.
+        capture = Capture(self.niri, self.window_id, self.config.capture_scale)
+        vision = Vision()
+        log = self.session_log
+        dynamic = self.config.dynamic_speed
+        offset, shape, output = self.config.ui_offset, initial_frame.shape, self.output
+
+        def sample():
+            if log is not None and log.disconnected():
+                disconnected.set()
+                raise Disconnected('Roblox потерял соединение')
+            pixels = capture.frame()
+            if log is not None and vision.disconnected(pixels):
+                disconnected.set()
+                raise Disconnected('Roblox потерял соединение')
+            if not dynamic:
+                return None
+            if pixels.shape != shape or capture.output != output:
+                raise DetectionError('Окно изменилось при чтении баффов. Перезапусти макрос.')
+            value = vision.buffs(pixels, offset)
+            if self.buff_observer is not None:
+                self.buff_observer(pixels, offset, value)
+            return value
+
+        initial_buffs = vision.buffs(initial_frame, offset) if dynamic else None
+        self.buff_sampler = BuffSampler(sample, initial_buffs, interval=.25 if dynamic else 1.)
+        if dynamic:
             self.motion.buffs = initial_buffs
-            self.buff_sampler = BuffSampler(read_buffs, initial_buffs)
             reported = asdict(initial_buffs)
             def current_buffs():
                 nonlocal reported
@@ -143,16 +197,6 @@ class Engine:
                 return value
             self.motion.buff_provider = current_buffs
             self.status('Скорость', f'Базовая {self.config.base_speed:g}, с распознанными баффами {initial_buffs.speed(self.config):g}')
-        self.shape = None
-        self.cached_frame = initial_frame
-        self.frame_time = time.monotonic()
-        self.shape = initial_frame.shape
-        frame = initial_frame
-        if frame.shape[0] < 400 or frame.shape[1] < 600:
-            raise DetectionError('Окно игры слишком маленькое для шаблонов Natro')
-        if (self.beesmas_active is None and self._beesmas_check is None
-                and any(f.uses_drift_compensation for f in self.config.fields)):
-            self._beesmas_check = start_beesmas_check()
 
     def finish_beesmas_check(self):
         if self._beesmas_check is None:
@@ -181,6 +225,8 @@ class Engine:
             self.shape = frame.shape
             self.cached_frame = frame
             self.frame_time = time.monotonic()
+            if self.config.reconnect:
+                self.check_disconnected(frame)
         return self.cached_frame
 
     def top(self, frame):
@@ -201,8 +247,8 @@ class Engine:
         return False
 
     def check_disconnected(self, frame=None):
-        if self.has('general/disconnected', frame, tolerance=15):
-            raise Disconnected('Roblox disconnected')
+        if self.vision.disconnected(self.frame() if frame is None else frame):
+            raise Disconnected('Roblox потерял соединение')
 
     def locate_window(self, attempts=3):
         # A notification, view animation or other transient overlay on the
@@ -563,30 +609,7 @@ class Engine:
         self.status('Не удалось собрать', collection.title + ', повтор через 5 минут')
 
     def reconnect(self):
-        if not self.config.reconnect:
-            raise Disconnected('Переподключение выключено')
-        validate_server_url(self.config.server_url)
-        self.status('Переподключение', 'Sober')
-        if self.buff_sampler:
-            self.buff_sampler.close()
-            self.buff_sampler = None
-        if self.input:
-            self.input.close()
-            self.input = None
-        # Sober exposes its Roblox URI handler through Flatpak.
-        import subprocess
-        subprocess.Popen(['flatpak', 'run', 'org.vinegarhq.Sober', '--', self.config.server_url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        for _ in range(60):
-            if self.control.stopped.wait(1):
-                raise Cancelled()
-            if self.niri.windows(self.config.app_id):
-                self.connect()
-                self.motion.wait(5)
-                if not self.has('general/disconnected') and not self.has('reconnect/loading'):
-                    return
-                self.input.close()
-                self.input = None
-        raise Disconnected('Не удалось переподключиться за 60 секунд')
+        Reconnector(self).run()
 
     def run_memory_matches(self):
         from .memory_match import MemoryMatch, GAMES
@@ -608,12 +631,15 @@ class Engine:
 
     def run(self):
         try:
-            self.connect()
             from .planters import Planters
-            planters = Planters(self)
+            planters = None
             index = 0
             while not self.control.stopped.is_set():
                 try:
+                    if self.motion is None:
+                        self.connect()
+                    if planters is None:
+                        planters = Planters(self)
                     for name in self.config.collections:
                         task = COLLECTIONS[name]
                         if self.state.due(name, task.seconds):
@@ -626,7 +652,14 @@ class Engine:
                     index += 1
                 except RestartCycle:
                     self.status('Возобновление', 'Повтор цикла от улья')
-                except Disconnected:
+                except Disconnected as exc:
+                    self.status('Отключение', str(exc))
+                    self.reconnect()
+                except PlatformError:
+                    # Losing focus to another application must still stop input.
+                    if not self.config.reconnect or not self.window_closed():
+                        raise
+                    self.status('Отключение', 'Окно Sober закрылось')
                     self.reconnect()
         except Cancelled:
             self.status('Остановлено')
@@ -635,10 +668,6 @@ class Engine:
             raise
         finally:
             try:
-                if self.input:
-                    self.input.close()
+                self.close_session()
             finally:
-                if self.buff_sampler:
-                    self.buff_sampler.close()
-                    self.buff_sampler = None
                 self.state.save()

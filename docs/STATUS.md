@@ -10,8 +10,9 @@ Updated December 27, 2026. The full port is not yet complete.
 | Images | 248 original PNGs and embedded templates, 1050 names | All original PNGs match the pinned Git tree, all templates decode |
 | Drift compensation | Checks NatroTeam's Beesmas flag once per run and adds the winter Supreme Saturator template only when active | Two live Pepper Patch cycles with compensation enabled and Beesmas active. Neither repeated the upper-left wall failure |
 | Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | Two [reviewed Sober runs](#sober-validation) completed the Pepper Patch walking route, gathering, return to the owned hive and conversion to zero |
+| Automatic rejoin | Disconnect and window closure detection, Sober launch, VIP and public servers, hive selection for the session | [Replay and offline checks](#automatic-rejoin). Live rejoin and hive claiming remain unverified |
 | Items | Wealth Clock and six dispensers, hotbar slots | Routes and timers, receiving rewards in the game has not yet been verified |
-| Memory Match | Five games, memory of revealed cards, pair selection, waiting for stable reveals, handling disappearing pairs | The window and 16 closed cards were recognized in the user's screenshot. Failed clicks and disappearing pairs were tested. A complete in-game run has not yet been verified |
+| Memory Match | Five games, board recognition by card layout or title, pair selection, stable reveals and retries for unavailable machines | [Screenshot checks](#memory-match-recognition) and tests for both board sizes, failed clicks and disappearing pairs. A complete in-game run has not yet been verified |
 | Planters | 17 field tables, 12 types, fixed fields and nectar-based selection, timers, placement, harvesting, tracking uncertain outcomes | Formulas, selection without duplicates, persistence across restarts, cancellation and rejected placement with simulated responses |
 | Quests | Tables for 72 Polar Bear, Black Bear, Bucko Bee, and Riley Bee quests, reading visible titles and progress bars | Four quests and their objectives were recognized in the user's screenshot |
 | Interface | Fields, general settings, items, planters, diagnostics, log. The Fields tab has a drift compensation toggle per field and warns that compensation requires the Supreme Saturator | Offscreen Qt launch, saving and restoring each field's compensation setting, and enabled defaults for older configurations |
@@ -22,10 +23,26 @@ Updated December 27, 2026. The full port is not yet complete.
 - Enemies, Vicious Bee, night events, Mondo Chick, and seasonal events.
 - Boosters and related gathering priority scenarios.
 - Full Planters+ parity, reading growth bars, manual field rotations, glitter, Puffshroom mode, and importing existing planters.
-- Fixing and validating reconnection in the game. The current preliminary implementation is disabled by default.
+- Verifying a complete rejoin in Sober, including VIP access, public fallback and claiming a different hive.
 - Verifying interruption of long patterns when the backpack fills or game events occur during a pattern.
 - Webhooks, charts, and full parity with the original statistics.
 - Arch packaging, application menu integration, and validation of the installed build.
+
+## Automatic rejoin
+
+The handler uses the [Roblox deep link format](https://create.roblox.com/docs/production/promotion/deeplinks)
+for the BSS place and private link codes. Server share invitations use the navigation URI
+from the pinned NatroMacro source. They contain no place ID, so the macro waits for the
+BSS HUD before enabling game input. It requires two seconds of consistent window size
+and HUD offset with no loading or disconnect marker.
+
+On replay, none of 177 saved Sober frames triggered a disconnect or Claim Hive match.
+The reader detected all six sessions with a network disconnect record in 15 BSS sessions
+from December 26. The other nine produced no disconnect signal. Niri's live window list
+distinguished the open Sober window from an absent ID without changing focus.
+Offline tests cover server selection, the loading screen, the bundled Claim Hive template
+with an E prompt, all six spawn routes and cancellation. The saved frames contain no
+positive example of the Claim Hive prompt.
 
 ## Image search audit
 
@@ -49,6 +66,20 @@ found the placed saturator at (1315, 739) in Pepper Patch. The winter template a
 seven connection or menu frames, where drift compensation does not run. These captures do
 not show a winter saturator. Tests use the bundled winter image to check the HUD cutoff and
 selection between competing templates.
+
+## Memory Match recognition
+
+The detector checks brown card backs and yellow gaps on the same 80-pixel grid used for clicks.
+For replay, screenshots of a [partly solved board](https://pbs.twimg.com/media/ExV63DrWYAMY9ss.jpg),
+a [Blue Extract reveal](https://dotesports.com/roblox/news/how-to-farm-blue-extract-in-bee-swarm-simulator)
+and a [Winter board](https://sportsrant.indiatimes.com/gaming/how-to-access-winter-memory-match-in-bee-swarm-simulator/articleshow/126592265.html)
+were centred and resampled to the game's original spacing.
+All three were recognized as five-column boards. The previous detector missed two and
+accepted the other as either width. Tests also cover four-column boards without a readable title.
+
+Neither board size matched any of 177 saved Sober frames without an open game board.
+These included a Normal machine with a red cooldown timer and no E prompt. Replaying that
+frame produced no key presses and scheduled a retry in five minutes without recording a game.
 
 ## Sober validation
 

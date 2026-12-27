@@ -4,9 +4,15 @@ import json
 import math
 import os
 from pathlib import Path
+from re import fullmatch
 import tempfile
+from urllib.parse import parse_qsl, urlsplit
 
 DATA = Path(__file__).parent / 'data'
+SOBER_APP_ID = 'org.vinegarhq.Sober'
+BSS_PLACE = '1537690962'
+PUBLIC_SERVER = f'roblox://placeId={BSS_PLACE}'
+SERVER_ATTEMPTS = 3
 FIELDS = ('sunflower', 'dandelion', 'mushroom', 'blueflower', 'clover', 'spider', 'bamboo', 'strawberry', 'pineapple', 'stump', 'cactus', 'pumpkin', 'pinetree', 'rose', 'mountaintop', 'coconut', 'pepper')
 PATTERNS = ('Auryn', 'CornerXSnake', 'Diamonds', 'Fork', 'Lines', 'Slimline', 'Snake', 'Squares', 'Stationary', 'SuperCat', 'XSnake', 'e_lol')
 
@@ -135,7 +141,7 @@ class PlanterSettings:
 @dataclass
 class Config:
     schema: int = 1
-    app_id: str = 'org.vinegarhq.Sober'
+    app_id: str = SOBER_APP_ID
     window_id: int | None = None
     hive_slot: int = 1
     hive_bees: int = 25
@@ -199,6 +205,8 @@ class Config:
             raise ValueError('Unknown Memory Match game')
         if not isinstance(self.memory_match_ignore, list) or any(not isinstance(x, str) for x in self.memory_match_ignore):
             raise ValueError('memory_match_ignore must be a list of item names')
+        if type(self.reconnect) is not bool or not isinstance(self.server_url, str):
+            raise ValueError('Invalid reconnect settings')
         if self.reconnect:
             validate_server_url(self.server_url)
         self.planters.validate()
@@ -221,11 +229,46 @@ class Config:
 
 
 def validate_server_url(url):
-    from urllib.parse import urlparse, parse_qs
-    p = urlparse(url)
-    query = parse_qs(p.query)
-    if p.scheme == 'roblox' and query.get('placeId', query.get('placeid')) == ['1537690962']:
-        return
-    if p.scheme == 'https' and p.hostname in ('roblox.com', 'www.roblox.com') and p.path.startswith('/games/1537690962'):
-        return
-    raise ValueError('Use a Bee Swarm Simulator URL with place ID 1537690962')
+    """Build a Sober deep link from a BSS URL or a Roblox server invitation."""
+    if url == '':
+        return PUBLIC_SERVER
+    invalid = ValueError('Проверь ссылку на сервер Bee Swarm Simulator. Нужна ссылка Roblox на игру или приглашение типа Server.')
+    if not isinstance(url, str) or any(c.isspace() or not c.isprintable() for c in url):
+        raise invalid
+    try:
+        parts = urlsplit(url)
+        direct = parts.scheme == 'roblox' and parts.netloc.lower().startswith('placeid=')
+        params = parts.query
+        if direct:
+            if parts.path or parts.query:
+                raise invalid
+            params = parts.netloc
+        pairs = parse_qsl(params, keep_blank_values=True, strict_parsing=True, max_num_fields=16)
+    except ValueError:
+        raise invalid from None
+    query = {key.lower(): value for key, value in pairs}
+    if len(query) != len(pairs) or parts.fragment:
+        raise invalid
+
+    web = parts.scheme == 'https' and parts.netloc.lower() in ('roblox.com', 'www.roblox.com', 'web.roblox.com')
+    app = parts.scheme == 'roblox'
+    path = parts.path.rstrip('/')
+    if (web and path == '/share') or (app and parts.netloc == 'navigation' and path == '/share_links'):
+        code = query.get('code', '')
+        if set(query) != {'code', 'type'} or query['type'].lower() != 'server' or not fullmatch('[a-zA-Z0-9]{32}', code):
+            raise invalid
+        return f'roblox://navigation/share_links?code={code}&type=Server'
+
+    if not (web and fullmatch(rf'/(?:[a-z]{{2}}/)?games/{BSS_PLACE}(?:/[^/]+)?', path)):
+        start = (web and path == '/games/start') or direct or (
+            app and (parts.netloc, path) in (('', ''), ('experiences', '/start')))
+        if not start or query.pop('placeid', '') != BSS_PLACE:
+            raise invalid
+    if not query:
+        return PUBLIC_SERVER
+    if len(query) != 1 or not query.keys() <= {'privateserverlinkcode', 'linkcode'}:
+        raise invalid
+    code = next(iter(query.values()))
+    if not fullmatch('[a-zA-Z0-9]{32}', code):
+        raise invalid
+    return f'{PUBLIC_SERVER}&linkCode={code}'

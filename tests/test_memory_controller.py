@@ -1,10 +1,127 @@
-import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+import unittest
 from unittest.mock import Mock
+
 import numpy as np
-from natro_linux.vision import Vision
+
+from natro_linux.config import Config
+from natro_linux.engine import DetectionError, Disconnected, Engine
 from natro_linux.memory_match import MemoryMatch, card_content, cleared_card
-from natro_linux.engine import DetectionError
+from natro_linux.motion import Motion
+from natro_linux.platform import TraceInput
+from natro_linux.scheduler import State
+from natro_linux.vision import Vision
+
+
+def board_frame(columns, back=(177, 128, 62)):
+    # Upstream spacing and Sober colours. Leave the title blank to exercise
+    # recognition when the font does not match either title template.
+    frame = np.full((700, 1000, 4), [25, 35, 45, 255], np.uint8)
+    left = 500 - 40 * columns
+    frame[142:558, left-32:1000-left+32, :3] = [235, 200, 76]
+    for x in range(left+40, 1000-left, 80):
+        for y in range(230, 510, 80):
+            frame[y-32:y+32, x-32:x+32, :3] = back
+    return frame
+
+
+class MemoryMatchScreenTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        state = State(Path(directory.name) / 'state.json', clock=lambda: 10000)
+        self.engine = Engine(Config(ui_offset=22), state=state)
+        self.engine.input = TraceInput()
+        self.engine.motion = Motion(self.engine.input, self.engine.config)
+
+    def test_grid_without_readable_title_selects_the_right_board_size(self):
+        for columns, back in [(4, (177, 128, 62)), (5, (190, 140, 67))]:
+            frame = board_frame(columns, back)
+            for game in ('Normal', 'Mega', 'Night', 'Extreme', 'Winter'):
+                with self.subTest(game=game, columns=columns):
+                    match = MemoryMatch(self.engine, game)
+                    self.assertEqual(match.tiles == 4 * columns, match.title(frame))
+
+    def test_wide_board_is_not_accepted_by_the_narrow_title_template(self):
+        frame = board_frame(5)
+        frame[155:160, 300:700] = self.engine.vision.templates.get('memorymatch/mmtitlewide')
+        self.assertTrue(MemoryMatch(self.engine, 'Extreme').title(frame))
+        self.assertFalse(MemoryMatch(self.engine, 'Normal').title(frame))
+
+    def test_grid_fits_minimum_supported_window_with_clipped_title(self):
+        frame = board_frame(4)[150:550, 200:800]
+        self.assertTrue(MemoryMatch(self.engine, 'Normal').title(frame))
+
+    def test_grid_survives_hover_disappearing_pairs_and_revealed_cards(self):
+        match = MemoryMatch(self.engine, 'Normal')
+        frame = board_frame(4)
+        frame[198:502, 348:412, :3] = [235, 200, 76]
+        frame[198:262, 428:492, :3] = [159, 115, 56]
+        frame[368:412, 518:562, :3] = [30, 190, 230]
+        frame[448:492, 518:562, :3] = [200, 30, 30]
+        self.assertTrue(match.title(frame))
+
+    def test_last_card_only_counts_on_a_board_with_confirmed_pairs(self):
+        match = MemoryMatch(self.engine, 'Normal')
+        frame = board_frame(4)
+        frame[190:510, 340:580, :3] = [235, 200, 76]
+        frame[190:350, 580:660, :3] = [235, 200, 76]
+        frame[368:412, 598:642, :3] = [30, 190, 230]
+        self.assertFalse(match.title(frame))
+        match.memory.matched.update(range(14))
+        self.assertTrue(match.title(frame))
+        frame[190:510, 340:660, :3] = [25, 35, 45]
+        self.assertFalse(match.title(frame))
+
+    def test_yellow_panel_solid_brown_block_and_single_row_are_not_boards(self):
+        match = MemoryMatch(self.engine, 'Normal')
+        frame = board_frame(4)
+        frame[270:510, 340:660, :3] = [235, 200, 76]
+        self.assertFalse(match.title(frame))
+        frame[190:510, 340:660, :3] = [177, 128, 62]
+        self.assertFalse(match.title(frame))
+        frame[190:510, 340:660, :3] = [235, 200, 76]
+        self.assertFalse(match.title(frame))
+        self.assertFalse(match.title(frame[180:520]))
+
+    def test_already_open_board_does_not_press_e(self):
+        match = MemoryMatch(self.engine, 'Normal')
+        frame = board_frame(4)
+        frame[70:74, 320:370] = self.engine.vision.templates.get('general/e_button')
+        self.assertTrue(match.activate(match.machine_prompt(frame)))
+        self.assertEqual([], self.engine.input.events)
+
+    def test_unavailable_machine_defers_without_input_or_success(self):
+        match = MemoryMatch(self.engine, 'Normal')
+        frame = np.full((700, 1000, 4), [25, 35, 45, 255], np.uint8)
+        # Light HUD and red cooldown banner from the failed Normal run.
+        frame[22:58, 200:800, :3] = 220
+        frame[62:120, 324:676, :3] = [171, 50, 42]
+        self.assertFalse(match.activate(match.machine_prompt(frame)))
+        self.assertEqual([], self.engine.input.events)
+        saved = State(self.engine.state.path).data
+        self.assertEqual({'memorymatch-Normal': 10300}, saved['retry_after'])
+        self.assertEqual({}, saved['completed'])
+        self.assertNotIn('memory_matches', saved['stats'])
+
+    def test_available_machine_presses_e_once(self):
+        match = MemoryMatch(self.engine, 'Normal')
+        frame = np.full((700, 1000, 4), [25, 35, 45, 255], np.uint8)
+        frame[70:74, 320:370] = self.engine.vision.templates.get('general/e_button')
+        self.assertTrue(match.activate(match.machine_prompt(frame)))
+        self.assertEqual([('e', True), ('e', False)], [event[1:] for event in self.engine.input.events])
+
+    def test_disconnection_is_not_an_unavailable_machine(self):
+        match = MemoryMatch(self.engine, 'Normal')
+        frame = np.full((700, 1000, 4), [25, 35, 45, 255], np.uint8)
+        frame[70:74, 320:370] = self.engine.vision.templates.get('general/e_button')
+        template = self.engine.vision.templates.get('general/disconnected')
+        h, w = template.shape[:2]
+        frame[300:300+h, 400:400+w] = template
+        with self.assertRaises(Disconnected):
+            match.machine_prompt(frame)
 
 
 class BoardRecognitionTests(unittest.TestCase):

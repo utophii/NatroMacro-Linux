@@ -1,6 +1,5 @@
 """Memory Match strategy and native game controller derived from Natro."""
 from __future__ import annotations
-from dataclasses import dataclass
 import numpy as np
 from .engine import DetectionError
 from .vision import find_text
@@ -34,6 +33,26 @@ def cleared_card(patch):
         return False
     r, g, b = np.median(patch[:, :, :3], axis=(0, 1))
     return r > 200 and g > 165 and b < 140 and g-b > 60
+
+
+def grid_card_count(frame, columns):
+    """Count closed cards with yellow gaps on both axes of the click grid."""
+    h, w = frame.shape[:2]
+    left, top = w//2 - columns*40, h//2 - 160
+    if left < 0 or top < 0:
+        return 0
+    grid = frame[top:top+320, left:left+columns*80, :3].reshape(4, 80, columns, 80, 3)
+
+    def filled(samples, rgb):
+        close = np.abs(samples.astype(np.int16) - rgb) <= 22
+        return close.all(axis=-1).mean(axis=(1, 3)) >= .8
+
+    # A closed card is 64 pixels across in an 80-pixel cell. Sample
+    # inside it and along the seams to reject solid fills and other widths.
+    backs = filled(grid[:, 20:61:10, :, 20:61:10], (177, 128, 62))
+    above = filled(grid[:, :4, :, 20:61:10], (235, 200, 76))
+    beside = filled(grid[:, 20:61:10, :, :4], (235, 200, 76))
+    return np.count_nonzero(backs & above & beside)
 
 
 class Memory:
@@ -71,19 +90,31 @@ class MemoryMatch:
         if game not in GAMES:
             raise ValueError('Unknown Memory Match game')
         self.engine, self.game = engine, game
+        self.task = 'memorymatch-' + game
         self.ignored_items = ignored_items
         self.tiles = GAMES[game][2]
         self.offset = 40 if self.tiles == 20 else 0
         self.memory = Memory(self.tiles)
 
     def title(self, frame):
+        """Recognize the expected board even if the title is clipped or restyled."""
+        h, w = frame.shape[:2]
+        if h < 400 or w < 500 + 2*self.offset:
+            return False
+        # Sober can render a different font. The two title templates also
+        # share the same lettering, so prefer a clear grid over either title.
+        columns = self.tiles // 4
+        # Expect at least half the unpaired cards to have visible backs.
+        remaining = self.tiles - len(self.memory.matched)
+        if grid_card_count(frame, columns) >= max(1, remaining // 2):
+            return True
+        other_columns = 4 if columns == 5 else 5
+        if grid_card_count(frame, other_columns) >= 2 * other_columns:
+            return False
         e = self.engine
         name = 'memorymatch/mmtitlewide' if self.tiles == 20 else 'memorymatch/mmtitle'
-        h, w = frame.shape[:2]
-        x, y = w//2-250-self.offset, h//2-210
+        x, y = w//2-250-self.offset, max(0, h//2-210)
         width = 500+2*self.offset
-        if x < 0 or y < 0 or x+width > w or y+50 > h:
-            return False
         region = (x, y, width, 50)
         if e.vision.has(frame, name, 8, region):
             return True
@@ -220,6 +251,27 @@ class MemoryMatch:
         if not e.wait_for(lambda f: not self.title(f), 15, .25):
             raise DetectionError('Memory Match не завершился после повторных попыток. Проверь, реагирует ли игра на нажатия.')
 
+    def machine_prompt(self, frame):
+        e = self.engine
+        e.check_disconnected(frame)
+        if self.title(frame):
+            return 'board'
+        if e.has('general/e_button', frame, 15, True):
+            return 'button'
+        return False
+
+    def activate(self, prompt):
+        """Only skip an unavailable machine before pressing E."""
+        e = self.engine
+        if not prompt:
+            e.state.failed(self.task)
+            e.status('Memory Match', f'Пропускаю {self.game}. Кнопка E не появилась. Повтор через 5 минут.')
+            return False
+        if prompt == 'button':
+            e.motion.press('e')
+            e.motion.wait(1.5)
+        return True
+
     def run(self):
         e = self.engine
         route, _, _ = GAMES[self.game]
@@ -227,10 +279,9 @@ class MemoryMatch:
         e.convert()
         e.status('Memory Match', self.game)
         e.motion.run(route)
-        if not e.wait_for(lambda f: e.has('general/e_button', f, 15, True), 5):
-            raise DetectionError('Автомат Memory Match не найден')
-        e.motion.press('e')
-        e.motion.wait(1.5)
+        prompt = e.wait_for(self.machine_prompt, 5)
+        if not self.activate(prompt):
+            return
         self.solve()
-        e.state.success('memorymatch-'+self.game)
+        e.state.success(self.task)
         e.state.increment('memory_matches')

@@ -9,8 +9,9 @@ from PySide6.QtCore import Qt, QThread, Signal, QTimer, QRect, QPoint
 from PySide6.QtGui import QImage, QPainter, QColor, QPixmap
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QFormLayout, QTabWidget, QLabel, QPushButton, QComboBox, QDoubleSpinBox, QSpinBox,
-    QCheckBox, QPlainTextEdit, QMessageBox, QFileDialog, QScrollArea, QGroupBox, QSplitter)
-from .config import Config, Field, PlanterSettings, FIELDS, PATTERNS
+    QCheckBox, QLineEdit, QPlainTextEdit, QMessageBox, QFileDialog, QScrollArea, QGroupBox, QSplitter)
+from .config import (Config, Field, PlanterSettings, FIELDS, PATTERNS, PUBLIC_SERVER,
+                     SERVER_ATTEMPTS, validate_server_url)
 from .engine import Engine
 from .motion import Control
 from .scheduler import COLLECTIONS
@@ -283,6 +284,24 @@ class MainWindow(QMainWindow):
         for label, widget in [('Номер улья', self.hive), ('Пчёл', self.bees), ('Базовая скорость', self.speed), ('Поправка времени ходьбы', self.correction), ('Перемещение', self.method), ('Масштаб захвата', self.scale), ('Смещение UI по Y', self.offset), ('', self.dynamic), ('', self.hasty), ('', self.gifted)]:
             form.addRow(label, widget)
         layout.addLayout(form)
+        modes = ['Выключен', 'Публичный сервер', 'VIP-сервер']
+        mode = 0
+        if self.config.reconnect:
+            mode = 1 if validate_server_url(self.config.server_url) == PUBLIC_SERVER else 2
+        self.reconnect = combo(modes, modes[mode])
+        self.server_url = QLineEdit(self.config.server_url)
+        self.server_url.setPlaceholderText('Вставь ссылку на VIP-сервер BSS с roblox.com')
+        self.server_url.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
+        self.server_url.setEnabled(mode == 2)
+        self.reconnect.currentIndexChanged.connect(lambda index: self.server_url.setEnabled(index == 2))
+        form.addRow('Автоперезаход', self.reconnect)
+        form.addRow('Ссылка на VIP', self.server_url)
+        reconnect_note = QLabel(
+            'При разрыве связи или закрытии Sober макрос заново откроет игру. '
+            f'Если {SERVER_ATTEMPTS} попытки входа на VIP не удались, он перейдёт на публичный сервер. '
+            'Если улей занят, макрос выберет свободный на время сеанса.')
+        reconnect_note.setWordWrap(True)
+        layout.addWidget(reconnect_note)
         layout.addWidget(QLabel('Горячая панель, формат JSON: [{"key": "2", "seconds": 600}]'))
         self.hotbar = QPlainTextEdit(json.dumps(self.config.hotbar, indent=2))
         self.hotbar.setMaximumHeight(100)
@@ -358,6 +377,11 @@ class MainWindow(QMainWindow):
         self.config.ui_offset = self.offset.value()
         self.config.dynamic_speed = self.dynamic.isChecked()
         self.config.hasty_guard, self.config.gifted_hasty = self.hasty.isChecked(), self.gifted.isChecked()
+        mode = self.reconnect.currentIndex()
+        self.config.reconnect = mode != 0
+        self.config.server_url = '' if mode == 1 else self.server_url.text().strip()
+        if mode == 2 and validate_server_url(self.config.server_url) == PUBLIC_SERVER:
+            raise ValueError('Вставь ссылку на VIP-сервер или выбери публичный сервер.')
         self.config.collections = [k for k, w in self.collection_checks.items() if w.isChecked()]
         self.config.memory_matches = [k for k, w in self.memory_checks.items() if w.isChecked()]
         self.config.planters = self.planter_editor.value()
