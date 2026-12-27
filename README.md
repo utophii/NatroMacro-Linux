@@ -35,6 +35,8 @@ and uses only the standard template for that run.
 
 Movement buffs are read in a separate thread, so Niri capture does not block key release at the end
 of a movement step. If the data is more than two seconds old, movement stops with an error.
+For wider haste labels seen in Sober at 2560×1440, the reader checks the foreground pixel counts
+of all twelve text rows when the upstream digit templates miss.
 Speed entries in the log show the calculated value and changes in detected buffs, not a measurement
 of actual movement. The distance calculation includes the initial 0.125 studs from the original `Walk()`.
 
@@ -72,11 +74,12 @@ Subsequent errors save the most recent available frame as `last-error.png` and a
 as `last-error.json`. The log includes the frame path and age. Saving these diagnostics does not
 capture a new frame or change focus. The default state directory is `~/.local/state/natro-linux`.
 
-In Niri 26.04, tiled window coordinates may be absent from IPC. In that case, capture uses
-`grim -T`, falling back to `niri msg action screenshot-window` when necessary.
-The latter replaces the clipboard contents with the screenshot. The `snapshot` command reports
-which capture method was used. Window positioning for mouse input is determined separately
-by matching patches between the window screenshot and the monitor screenshot.
+Niri 26.04 can omit tiled window coordinates. If the focused Sober window and its tile both
+fill the output with no offset, capture uses the output's logical origin and `grim -g`.
+For smaller windows without coordinates, capture uses `grim -T`, falling back to
+`niri msg action screenshot-window` when necessary. The latter replaces the clipboard contents
+with the screenshot. In this case mouse positioning matches patches between the window and
+monitor screenshots. The `snapshot` command reports which capture method was used.
 
 The current templates expect the original game UI size. Start with a capture scale of 1.
 Restart the macro after resizing the window or moving it to another monitor.
@@ -97,6 +100,10 @@ The duration is checked between patterns, so a long pattern can extend gathering
 The saved hive slot, speed, buffs setting, field, and pattern are used. Validation uses the
 standard Pollen reader and disables collections, Memory Match, planters, and timed hotbar items.
 It leaves the saved configuration and normal statistics unchanged.
+
+`inspect` and normal runs use the saved backpack region if one is set. A misplaced region can
+read as full even when the visible Pollen count is zero. To use the same reader as validation,
+choose **Калибровка → Убрать область рюкзака** and save the settings.
 
 Keep Sober focused while it runs. `Ctrl+C` or `python -m natro_linux stop` stops the test.
 The default overall timeout is 900 seconds. Optional arguments are `--seconds 60`,

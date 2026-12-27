@@ -1,15 +1,15 @@
 # Port status
 
-Updated December 26, 2026. The full port is not yet complete.
+Updated December 27, 2026. The full port is not yet complete.
 
 | Component | Implementation | Confirmed checks |
 | --- | --- | --- |
-| Niri and capture | IPC, window selection, multiple capture methods, window position detection | The user captured Sober on Niri 26.04 using `screenshot-window` |
-| Wayland input | Virtual keyboard and pointer, key and button release, connection monitoring | November 24 live run opened and closed inventory by clicking. Five cursor screenshots visually agree with their targets at capture scale 1 on DP-2. Other layouts remain unverified |
+| Niri and capture | IPC, window selection, multiple capture methods, window position detection | Niri 26.04 window capture and full-screen region capture on DP-2 |
+| Wayland input | Virtual keyboard and pointer, key and button release, connection monitoring | Both inventory clicks and five cursor positions passed visual review in each of two full-screen runs at 2560×1440, capture scale 1 |
 | Routes and patterns | 91 routes and 12 patterns translated from AHK to Python | 2472 combinations of route, movement method, hive slot, and bee count completed without leaving keys held |
 | Images | 248 original PNGs and embedded templates, 1050 names | All original PNGs match the pinned Git tree, all templates decode |
-| Drift compensation | Checks NatroTeam's Beesmas flag once per run and adds the winter Supreme Saturator template only when active | Live flag request, offline fallback, both templates and 24 saved frames. Live winter gathering remains unverified |
-| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | November 24 live run reached the owned hive after reset but failed prompt recognition. Fixed recognition against the saved frame. The November 29 runs recognized the hive prompt live. The fourth run reached Pepper Patch, placed the sprinkler, and collected pollen, but drift compensation walked the character into the field's upper-left wall. A complete in-game cycle still needs a new run |
+| Drift compensation | Checks NatroTeam's Beesmas flag once per run and adds the winter Supreme Saturator template only when active | Two live Pepper Patch cycles with compensation enabled and Beesmas active. Neither repeated the upper-left wall failure |
+| Main cycle | Reset, hive detection, cannon, gathering, sprinklers, return, conversion | Two [reviewed Sober runs](#sober-validation) completed the Pepper Patch walking route, gathering, return to the owned hive and conversion to zero |
 | Items | Wealth Clock and six dispensers, hotbar slots | Routes and timers, receiving rewards in the game has not yet been verified |
 | Memory Match | Five games, memory of revealed cards, pair selection, waiting for stable reveals, handling disappearing pairs | The window and 16 closed cards were recognized in the user's screenshot. Failed clicks and disappearing pairs were tested. A complete in-game run has not yet been verified |
 | Planters | 17 field tables, 12 types, fixed fields and nectar-based selection, timers, placement, harvesting, tracking uncertain outcomes | Formulas, selection without duplicates, persistence across restarts, cancellation and rejected placement with simulated responses |
@@ -18,11 +18,6 @@ Updated December 26, 2026. The full port is not yet complete.
 
 ## Remaining work
 
-- Complete in-game validation of the main cycle and mouse positioning in Sober.
-  The `validate-game` command now records one cycle, five cursor positions, inventory clicks,
-  and screenshots for review. Pointer checks passed visual review in the first live run.
-  The main cycle still needs a complete run. The fourth live run reached the field and
-  gathered, then drift compensation steered into a wall, see below.
 - Automatic quest completion and turn-in, quest log scrolling, Brown Bear, and Honey Bee.
 - Enemies, Vicious Bee, night events, Mondo Chick, and seasonal events.
 - Boosters and related gathering priority scenarios.
@@ -55,14 +50,52 @@ seven connection or menu frames, where drift compensation does not run. These ca
 not show a winter saturator. Tests use the bundled winter image to check the HUD cutoff and
 selection between competing templates.
 
-## Validation limitations
+## Sober validation
 
-The development sandbox cannot connect to Niri or Wayland session sockets.
-The user ran capture and device creation checks from a regular terminal.
-The BSS screenshot was checked locally without sending game input. This confirms recognition
-of that specific frame, not successful route execution, planter placement, or quest completion in the game.
+On December 27, 2026 (Moscow time), two `validate-game` runs passed all five automatic checks
+and screenshot review. Both used Sober full-screen on DP-2 at 2560×1440, capture scale 1,
+Niri 26.04, hive slot 1, base speed 29 and dynamic speed. Each run reset once, walked to
+Pepper Patch, placed a Supreme Saturator, gathered with `e_lol` and drift compensation enabled,
+then walked back to the same hive without a fallback reset.
 
-The user's saved screenshots are not included in the project source or test fixtures.
+| Local report | Gathering | Pollen at the hive | Pollen during conversion | Final pollen |
+| --- | ---: | ---: | ---: | ---: |
+| `run-ilwdsear` | 68.029 s | 163,799,490 | 46,262,732 at 174.4 s | 0 |
+| `run-qn81k7sr` | 60.425 s | 116,350,194 | 40,950,826 at 134.7 s | 0 |
+
+Both runs started with zero pollen. The inventory opened and closed on click. The arrow tips
+visually aligned with (384, 288), (2176, 288), (1280, 720), (384, 1152) and (2176, 1152).
+Additional `review-*.png` screenshots taken during these runs show the character moving through
+the flowers, the return past the red cannon and the falling pollen counter. Their filenames
+give elapsed seconds from the start of each run. The final frames show the empty-backpack
+instruction. The reports retain the command's `needs_review` status. This section records the
+review outcome. The reports and screenshots stay under `~/.local/state/natro-linux/validation/`.
+
+Validation used the standard Pollen reader. On replay, the saved custom backpack region
+reported 81.46% for both the full and empty hive frames of `run-qn81k7sr`. The Pollen counters
+above were read directly from the screenshots. The custom region needs recalibration for
+normal runs at this size.
+
+The fifth run, `run-kuu0qgy2`, stopped near the red cannon on return when the buff sample
+exceeded two seconds. Six captures per method on the same full-screen window gave median
+times of 965 ms with Niri window screenshots and 71 ms with `grim -g`. When Niri omits the
+tile position, a focused, non-floating window whose tile and client exactly fill the output
+with zero offset now uses the output origin. The two-second safety limit stays in effect.
+
+The sixth run, `run-mvrbicnu`, stopped at the inventory check. Absolute pointer moves left
+the cursor stationary until a relative move restored positioning. The cause remains unknown.
+The next two full-screen runs passed. A later windowed attempt, `run-okju6hn3`, lost focus
+before the pointer checks. A full windowed cycle and other display scales remain unverified.
+
+The December captures showed wider buff labels at 1440p. Several visible haste multipliers
+read as ×1. If the upstream templates miss, the reader now checks the foreground pixel counts
+across twelve rows of the complete multiplier. The second successful run recorded ×2 through
+×9. One animated ×9 in `buffs-021.png` briefly read as ×1 at the bottom of the capture strip.
+The one-pixel adjustment for that case was verified by replaying the saved strips after the
+live run. The two cycles verify gathering during Beesmas. The screenshots do not establish
+which template controlled each individual correction.
+
+### Earlier validation and diagnostics
 
 Initial BSS recognition no longer depends on an open menu.
 It passes on the provided frames with the quest log both open and closed.
@@ -74,8 +107,7 @@ On November 24, direct Niri and Wayland access was checked again and rejected by
 with `Operation not permitted`. No live cycle or pointer validation is claimed from that check.
 Pointer calibration now refreshes window geometry before moving the cursor and rejects focus,
 output, or size changes during calibration. Synthetic tests cover scaling, negative monitor
-origins, stale geometry, cancellation, and evidence reporting. These tests do not substitute for
-the pending complete cycle.
+origins, stale geometry, cancellation, and evidence reporting.
 
 The first live report, `run-xdbwg0kj`, stopped before travelling to Pepper. Its final frame
 shows the owned hive and the empty-backpack instruction beneath Roblox's translucent performance
@@ -91,8 +123,8 @@ The five cursor screenshots were reviewed visually, not by an independent cursor
 The second live report, `run-biumwrku` on November 29, recognized BSS and the empty-hive
 instruction in its first frames, with Performance Stats off and two haste buffs detected.
 It stopped 7 seconds in, before the first inventory click, because the window and output captures
-did not agree on the window position. Niri 26.04 reports no tile coordinates for any window here,
-so patch matching is the only position source. The seven sample tiles were pixel-identical across
+did not agree on the window position. Niri 26.04 omitted tile coordinates for this smaller window,
+so patch matching was the only position source. The seven sample tiles were pixel-identical across
 the run's window captures, so game animation did not cause the mismatch. The output capture was
 not saved, so the cause is unknown. A fresh capture pair of the same window a few minutes later
 gave six of seven tiles agreeing on offset (0, 50), the position found in the first run.
@@ -116,8 +148,7 @@ visible icons show, x10, x3, x4, x6, or no haste when the performance overlay hi
 No coconut haste is reported. The 18 seconds without detected buffs are not explained by these
 frames, because nothing was captured during that interval. Validation now saves the 30-pixel buff
 strip as `buffs-NNN.png` and a line in `buffs.jsonl` whenever the sampled buffs change, up to 300
-strips, so the next run records what the sampler saw. All 104 automated tests pass. The corrected
-route speed has not yet been exercised in a live run.
+strips, so the next run records what the sampler saw. All 104 automated tests passed at that point.
 
 The fourth live report, `run-iel5zdja` on November 29, reached Pepper Patch after the haste fix,
 placed the Supreme Saturator, and raised Pollen to about 1.7 million in 54 seconds of gathering.
@@ -132,7 +163,5 @@ after about six seconds, and waits half a second for a lost saturator to reappea
 for the Stationary pattern. The port now follows all of this, with the nearest match to the centre
 of the captured area standing in for the pinwheel order. On the saved frames of all four reports,
 the new search finds only the placed saturator, at (1315, 739) inside the centre box right after
-placement, and nothing in the buff bar. One search takes about 6 ms. Window capture latency
-during compensation was not measured, because Sober was closed. A slow frame can only make the
-character overshoot the centre box, since keys are released at the box edge and never reversed.
-All 112 automated tests pass. Compensation has not yet been exercised in a live run.
+placement, and nothing in the buff bar. One search took about 6 ms on the saved frames.
+Slow capture can still cause overshoot because each axis key is released at the box edge.

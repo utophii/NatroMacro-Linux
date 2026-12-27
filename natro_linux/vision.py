@@ -173,6 +173,22 @@ DIRECTION_ORDER = {
 }
 
 
+# Sober at 2560x1440 renders wider stack labels than the upstream digit
+# templates. Each key counts the exact RGB(243, 243, 243) strokes per row
+# of a complete multiplier, including the x. These come from live buff labels.
+SOBER_HASTE_ROWS = {
+    (0, 2, 1, 2, 2, 3, 2, 2, 3, 2, 3, 9): 2,
+    (0, 4, 0, 2, 2, 4, 2, 2, 3, 3, 5, 2): 3,
+    (1, 1, 2, 3, 3, 4, 2, 3, 10, 2, 2, 3): 4,
+    (6, 1, 1, 2, 6, 3, 2, 2, 3, 2, 4, 2): 5,
+    (0, 1, 1, 1, 2, 4, 5, 3, 4, 3, 5, 2): 6,
+    (7, 1, 1, 2, 1, 3, 2, 2, 3, 2, 2, 3): 7,
+    (0, 4, 0, 1, 5, 7, 3, 3, 4, 3, 5, 2): 8,
+    (0, 4, 2, 3, 3, 5, 3, 2, 3, 2, 2, 2): 9,
+    (0, 6, 2, 4, 4, 5, 4, 4, 5, 3, 7, 3): 10,
+}
+
+
 class Vision:
     def __init__(self, templates=None):
         self.templates = templates or Templates()
@@ -321,6 +337,21 @@ class Vision:
         return any(abs(ax-bx) <= 8 and 18 <= by-ay <= 35
                    for ax, ay in first for bx, by in second)
 
+    def haste_stacks(self, area, match):
+        x, y = match.x + 2*match.y - 44, max(0, match.y - 18)
+        for digit in range(9, 0, -1):
+            if self.has(area, f'movement/buffdigit{digit}', 0, (x, y, 30, match.y-1-y)):
+                return 10 if digit == 1 else digit
+        # A fading neighbouring icon can shift the strip two pixels left.
+        # During animation its bottom row may also be clipped by the capture.
+        label = area[match.y-14:match.y-1, x:x+32, :3]
+        if label.shape != (13, 32, 3):
+            return 1
+        rows = tuple(np.all(label == 243, axis=2).sum(axis=1))
+        if match.y == area.shape[0] - 1 and rows[1:] in SOBER_HASTE_ROWS:
+            return SOBER_HASTE_ROWS[rows[1:]]
+        return SOBER_HASTE_ROWS.get(rows[:12], 1)
+
     def buffs(self, frame, offset=0):
         area = frame[offset+48:offset+78]
         if area.shape[0] != 30:
@@ -342,14 +373,8 @@ class Vision:
             if x >= area.shape[1]:
                 break
         if hastes:
-            result.haste = 1
+            result.haste = self.haste_stacks(area, hastes[0])
             result.coconut_haste = len(hastes) >= 2
-            match = hastes[0]
-            x1, y1 = match.x+2*match.y-44, max(0, match.y-18)
-            for digit in range(9, 0, -1):
-                if self.has(area, f'movement/buffdigit{digit}', 0, (x1, y1, 30, match.y-1-y1)):
-                    result.haste = 10 if digit == 1 else digit
-                    break
         for attribute, name, tolerance in [('haste_plus', 'pbmhasteplus', 0), ('oil', 'pbmoil', 4), ('smoothie', 'pbmsmoothie', 4)]:
             setattr(result, attribute, self.has(area, 'movement/' + name, tolerance, (0, 25, area.shape[1], 2)))
         result.bear = any(self.has(area, 'movement/pbmbear' + name, 8, (0, 25, area.shape[1], 2)) for name in ('brown','black','panda','polar','gummy','science','mother'))

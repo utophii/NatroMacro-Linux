@@ -203,6 +203,53 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(3, buffs.haste)
         self.assertFalse(buffs.coconut_haste)
 
+    def test_sober_wide_haste_labels(self):
+        # Exact foreground pixels from the 1440p buff bar, without game imagery.
+        labels = {
+            3: (
+                '......................................',
+                '............................##.##.....',
+                '......................................',
+                '..................#..............#....',
+                '......................#.........#.....',
+                '...................#.#.........##.....',
+                '....................#............#....',
+                '....................#............#....',
+                '...................#.#...........#....',
+                '......................#....#.....#....',
+                '..................#.........##.##.....',
+                '.................#.....#..............',
+            ),
+            10: (
+                '......................................',
+                '.......................##.....##.##...',
+                '........................#....#........',
+                '..............#.........#....#.....#..',
+                '..................#.....#....#.....#..',
+                '...............#.#......#...#......#..',
+                '................#.......#...#......#..',
+                '................#.......#....#.....#..',
+                '...............#.#......#....#.....#..',
+                '..................#.....#....#........',
+                '..............#.........#.....#####...',
+                '.............#.....#....#.............',
+            ),
+        }
+        vision = Vision()
+        for expected, rows in labels.items():
+            # The last case clips the animated icon at the bottom of the sampled strip.
+            for shift, drop in ((0, 0), (2, 0), (5, 5)):
+                with self.subTest(expected=expected, shift=shift, drop=drop):
+                    frame = np.zeros((110, 800, 4), dtype=np.uint8)
+                    icon = frame[70+drop:100+drop, 456:494]
+                    frame[92+drop:96+drop, 456-shift:494, :3] = 240
+                    ink = np.array([list(row) for row in rows]) == '#'
+                    icon[11:23][ink, :3] = 243
+                    self.assertEqual(expected, vision.buffs(frame, 22).haste)
+                    # A partial stroke pattern must stay at the single-stack default.
+                    icon[12, :, :3] = 240
+                    self.assertEqual(1, vision.buffs(frame, 22).haste)
+
     def test_backpack_region(self):
         frame = np.zeros((20, 100, 4), dtype=np.uint8)
         frame[3:7, 10:30, :3] = [20, 200, 40]

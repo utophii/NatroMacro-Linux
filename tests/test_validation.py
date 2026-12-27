@@ -11,9 +11,35 @@ from PySide6.QtGui import QImage
 from natro_linux.config import Config, Field
 from natro_linux.engine import DetectionError, Engine
 from natro_linux.motion import Buffs, Cancelled
-from natro_linux.platform import Capture, FocusLost, Geometry, GeometryUnavailable
+from natro_linux.platform import Capture, FocusLost, Geometry, GeometryUnavailable, PlatformError
 from natro_linux.scheduler import State
 from natro_linux.validation import EvidenceEngine, validate_in_game, validation_config
+
+
+class FullscreenGeometryTests(TestCase):
+    def setUp(self):
+        self.output = {'x': -46, 'y': -1, 'width': 2560, 'height': 1440, 'scale': 1.0}
+        self.layout = {'window_size': [2560, 1440], 'tile_size': [2560., 1440.],
+                       'tile_pos_in_workspace_view': None, 'window_offset_in_tile': [0., 0.]}
+        self.window = {'is_focused': True, 'is_floating': False, 'layout': self.layout}
+
+    def test_missing_position_on_fullscreen_tile_uses_logical_output_origin(self):
+        geo = Geometry.from_window(self.window, 'DP-2', self.output)
+        self.assertEqual('-46,-1 2560x1440', geo.grim_region)
+        self.assertEqual((0, 0), (geo.x - geo.output_x, geo.y - geo.output_y))
+
+    def test_ambiguous_origins_still_require_window_capture(self):
+        for change in ({'is_focused': False}, {'is_floating': True},
+                       {'layout': dict(self.layout, window_offset_in_tile=[0, 1])},
+                       {'layout': dict(self.layout, tile_size=[2560, 1450])},
+                       {'layout': dict(self.layout, window_size=[2560, 1390], tile_size=[2560, 1390])}):
+            with self.subTest(change=change), self.assertRaises(GeometryUnavailable):
+                Geometry.from_window(dict(self.window, **change), 'DP-2', self.output)
+
+    def test_explicit_position_is_never_overridden_by_size(self):
+        self.layout['tile_pos_in_workspace_view'] = [10, 0]
+        with self.assertRaisesRegex(PlatformError, 'fully visible'):
+            Geometry.from_window(self.window, 'DP-2', self.output)
 
 
 class PointerTests(TestCase):

@@ -49,6 +49,27 @@ class Geometry:
     def grim_region(self):
         return f'{self.x},{self.y} {self.width}x{self.height}'
 
+    @classmethod
+    def from_window(cls, window, output_name, logical):
+        layout = window.get('layout', {})
+        position = layout.get('tile_pos_in_workspace_view')
+        size = layout.get('window_size')
+        offset = layout.get('window_offset_in_tile')
+        # Niri 26.04 can omit tile coordinates even for a focused full-screen
+        # window. Only a tile and client filling the output have a known origin.
+        if (position is None and window.get('is_focused') and window.get('is_floating') is False
+                and offset == [0, 0] and size == layout.get('tile_size')
+                and size == [logical['width'], logical['height']]):
+            position = (0, 0)
+        if position is None or not size or offset is None:
+            raise GeometryUnavailable('Niri does not report coordinates for this window. Using window capture.')
+        x, y = [position[i] + offset[i] for i in range(2)]
+        width, height = size
+        if x < -.5 or y < -.5 or x + width > logical['width'] + .5 or y + height > logical['height'] + .5:
+            raise PlatformError('Sober must be fully visible on one monitor')
+        return cls(output_name, logical['x'] + round(x), logical['y'] + round(y), int(width), int(height),
+                   logical['x'], logical['y'], logical['width'], logical['height'])
+
 
 class Niri:
     def query(self, topic):
@@ -90,18 +111,7 @@ class Niri:
         return workspace['output'], logical
 
     def geometry(self, window):
-        output_name, logical = self.output(window)
-        layout = window.get('layout', {})
-        position = layout.get('tile_pos_in_workspace_view')
-        size = layout.get('window_size')
-        offset = layout.get('window_offset_in_tile')
-        if not logical or position is None or not size or offset is None:
-            raise GeometryUnavailable('Niri does not report coordinates for this window. Using window capture.')
-        x, y = [position[i] + offset[i] for i in range(2)]
-        width, height = size
-        if x < -.5 or y < -.5 or x + width > logical['width'] + .5 or y + height > logical['height'] + .5:
-            raise PlatformError('Sober must be fully visible on one monitor')
-        return Geometry(output_name, logical['x'] + round(x), logical['y'] + round(y), int(width), int(height), logical['x'], logical['y'], logical['width'], logical['height'])
+        return Geometry.from_window(window, *self.output(window))
 
 
 class Capture:
@@ -161,7 +171,7 @@ class Capture:
         window = self.niri.require_focus(self.window_id)
         self.output, self.logical = self.niri.output(window)
         try:
-            geo = self.niri.geometry(window)
+            geo = Geometry.from_window(window, self.output, self.logical)
         except GeometryUnavailable:
             geo = None
         if geo is not None:
