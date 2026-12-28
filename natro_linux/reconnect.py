@@ -22,6 +22,7 @@ class JoinFailed(DetectionError):
 class SoberLog:
     """Follow new network events from this session only, when the log is available."""
     DISCONNECT = b'[FLog::Network] Client has been disconnected with reason:'
+    IDLE = b'[DFLog::NetworkClient] Client:Disconnect setting replicator disconnect reason to 278'
     JOIN = b'[FLog::Output] ! Joining game '
 
     def __init__(self, path=None):
@@ -52,7 +53,8 @@ class SoberLog:
                 data = data[:end]
         except OSError:
             return False
-        return data.rfind(self.DISCONNECT) > data.rfind(self.JOIN)
+        current = data.rpartition(self.JOIN)[2]
+        return self.DISCONNECT in current or any(line.endswith(self.IDLE) for line in current.splitlines())
 
 
 def server_attempts(url):

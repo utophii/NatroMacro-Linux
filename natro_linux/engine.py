@@ -6,6 +6,7 @@ import time
 from .beesmas import start_beesmas_check
 from .buff_sampler import BuffSampler
 from .config import Config, atomic_json
+from .memory_match import GAMES, MemoryMatch
 from .motion import Motion, Control, Cancelled, RestartCycle
 from .platform import Niri, NativeInput, Capture, PlatformError, FocusLost, GeometryUnavailable
 from .reconnect import Disconnected, Reconnector, SoberLog
@@ -612,15 +613,10 @@ class Engine:
         Reconnector(self).run()
 
     def run_memory_matches(self):
-        from .memory_match import MemoryMatch, GAMES
         for game in self.config.memory_matches:
             task = 'memorymatch-'+game
             if not self.state.due(task, GAMES[game][1]):
                 continue
-            if game == 'Night':
-                frame = self.frame(fresh=True)
-                if not any(self.has(name, frame, 5) for name in self.vision.templates.group('night/confirm_night/')):
-                    continue
             try:
                 MemoryMatch(self, game, self.config.memory_match_ignore).run()
             except (Cancelled, RestartCycle, Disconnected, FocusLost):

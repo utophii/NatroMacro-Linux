@@ -64,7 +64,7 @@ For CLI runs set `reconnect` to `true` and use an empty `server_url` for public 
 
 If Sober closes or Roblox disconnects, the macro releases input, closes the tracked
 window if it is still open, then starts Sober through Flatpak. It checks the disconnect
-dialog and watches for new disconnect messages in Sober's local log when available.
+dialog and watches for new network and idle disconnects in Sober's local log when available.
 Switching focus away from an open game still stops the macro. Keep only one Sober
 window open. To leave the game intentionally, stop the macro first.
 
@@ -151,11 +151,18 @@ Exit code 0 means evidence is ready for review, exit code 1 means failure, cance
 
 ## Memory Match
 
-The solver checks the grid of 16 or 20 cards as well as the window title. This lets it
-recognize the board when Sober renders the title in a different font. If neither the board
-nor the E prompt appears within five seconds of reaching a machine, the macro skips that
-game and retries after five minutes. It does not record a completed game. If the board
-cannot be confirmed after pressing E, the macro still stops before clicking any cards.
+For Night Memory Match the macro checks the ground colour below the centre of the
+screen and confirms that it is still night before leaving the hive.
+At each machine, the macro checks for an open board or the E key below the Honey and
+Pollen counters. The solver checks the grid of 16 or 20 cards as well as the window title
+so it can recognize the board when Sober renders the title in a different font.
+
+If neither the board nor the E prompt appears within five seconds, the macro skips that
+game. After pressing E, it waits 1.5 seconds and checks for the board for up to five
+seconds. If it still sees the normal game HUD with no cards, it skips the game.
+Either skip lets the cycle continue and schedules a retry after five minutes without
+recording a completion. If the screen is unrecognized or cards are visible but the
+board cannot be confirmed after E, the macro stops before clicking any cards.
 
 If a card does not reveal or its item cannot be read, the solver continues with other cards.
 Unread cards are not stored as items and can be revisited after the others. A failed read does

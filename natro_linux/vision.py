@@ -231,6 +231,16 @@ class Vision:
         x, y = max(0, width//2-200), max(0, height//2-140)
         return self.has(frame, 'general/disconnected', 15, (x, y, min(width, 400), min(height, 280)))
 
+    def confirm_night(self, frame):
+        # nm_confirmNight looks for the exact ground colour below the centre.
+        # A tolerance of even one admits shaded snow in daytime hive frames.
+        h, w = frame.shape[:2]
+        margin = min(300, w//4)
+        top = h//2 + 50
+        region = (margin, top, w-2*margin, h-top)
+        return any(self.has(frame, name, 0, region)
+                   for name in self.templates.group('night/confirm_night/'))
+
     def claim_hive(self, frame, offset):
         """Check the E key and the Claim Hive lettering in the same prompt."""
         middle = frame.shape[1]//2

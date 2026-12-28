@@ -91,6 +91,21 @@ class DisconnectLogTests(TestCase):
         self.path.write_bytes(SoberLog.DISCONNECT + b' another session\n')
         self.assertFalse(log.disconnected())
 
+    def test_idle_disconnect_requires_new_complete_278_record_after_last_join(self):
+        prefix = b'Info [DFLog::NetworkClient] Client:Disconnect setting replicator disconnect reason to '
+        self.path.write_bytes(prefix + b'278\n')
+        log = SoberLog(self.path)
+        with self.path.open('ab', buffering=0) as stream:
+            stream.write(prefix + b'285\n' + prefix + b'2780\n')
+            self.assertFalse(log.disconnected())
+            stream.write(prefix + b'278\n' + SoberLog.JOIN + b'new\n')
+            self.assertFalse(log.disconnected())
+            stream.write(prefix + b'27')
+            self.assertFalse(log.disconnected())
+            stream.write(b'8\n')
+            self.assertTrue(log.disconnected())
+            self.assertFalse(log.disconnected())
+
 
 class RejoinVisionTests(TestCase):
     def setUp(self):

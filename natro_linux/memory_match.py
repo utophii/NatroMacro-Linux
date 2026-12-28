@@ -1,8 +1,7 @@
 """Memory Match strategy and native game controller derived from Natro."""
 from __future__ import annotations
 import numpy as np
-from .engine import DetectionError
-from .vision import find_text
+from .vision import DetectionError, find_text
 
 
 GAMES = {
@@ -193,10 +192,8 @@ class MemoryMatch:
         e.status('Memory Match', f'{self.game}: карточка {index+1} не прочитана, продолжаю')
         return None
 
-    def solve(self):
+    def play_board(self):
         e = self.engine
-        if not e.wait_for(self.title, 5):
-            raise DetectionError('Окно Memory Match не распознано')
         unread = set()
         attempts = [0]*self.tiles
         # Unread cards do not necessarily consume a game chance. Allow extra
@@ -251,37 +248,72 @@ class MemoryMatch:
         if not e.wait_for(lambda f: not self.title(f), 15, .25):
             raise DetectionError('Memory Match не завершился после повторных попыток. Проверь, реагирует ли игра на нажатия.')
 
+    def board_open(self, frame):
+        self.engine.check_disconnected(frame)
+        return self.title(frame)
+
     def machine_prompt(self, frame):
         e = self.engine
-        e.check_disconnected(frame)
-        if self.title(frame):
+        if self.board_open(frame):
             return 'board'
-        if e.has('general/e_button', frame, 15, True):
+        # The 50x4 fill alone also matches the Honey and Pollen bars. Check
+        # the key's lower left corner, as upstream does, below those bars.
+        region = (frame.shape[1]//2-200, e.config.ui_offset+36, 150, 70)
+        if (e.vision.has(frame, 'legacy/e_button', 15, region)
+                and e.vision.has(frame, 'general/e_button', 15, region)):
             return 'button'
         return False
 
+    def defer(self, reason):
+        self.engine.state.failed(self.task)
+        self.engine.status('Memory Match', f'Пропускаю {self.game}. {reason}. Повтор через 5 минут.')
+        return False
+
     def activate(self, prompt):
-        """Only skip an unavailable machine before pressing E."""
         e = self.engine
         if not prompt:
-            e.state.failed(self.task)
-            e.status('Memory Match', f'Пропускаю {self.game}. Кнопка E не появилась. Повтор через 5 минут.')
-            return False
+            return self.defer('Кнопка E не появилась')
         if prompt == 'button':
             e.motion.press('e')
             e.motion.wait(1.5)
         return True
 
+    def board_timeout(self, frame):
+        # E can belong to a different interaction. Only resume on a
+        # recognizable game screen with no visible cards of either size.
+        e = self.engine
+        if (e.vision.hud_offset(frame) != e.config.ui_offset
+                or grid_card_count(frame, 4) or grid_card_count(frame, 5)):
+            raise DetectionError('Окно Memory Match не распознано')
+        return self.defer('Окно Memory Match не открылось')
+
+    def solve(self):
+        e = self.engine
+        if not e.wait_for(self.board_open, 5):
+            return self.board_timeout(e.cached_frame)
+        self.play_board()
+        return True
+
+    def can_travel(self):
+        e = self.engine
+        return self.game != 'Night' or e.vision.confirm_night(e.frame(fresh=True))
+
     def run(self):
         e = self.engine
         route, _, _ = GAMES[self.game]
+        if not self.can_travel():
+            return
         e.reset()
         e.convert()
+        # Night can end during respawn or conversion, before the moon jumps.
+        if not self.can_travel():
+            e.status('Memory Match', 'Ночь у улья не подтверждена. Пропускаю Night.')
+            return
         e.status('Memory Match', self.game)
+        e.at_hive = False
         e.motion.run(route)
         prompt = e.wait_for(self.machine_prompt, 5)
-        if not self.activate(prompt):
+        if not self.activate(prompt) or not self.solve():
             return
-        self.solve()
         e.state.success(self.task)
         e.state.increment('memory_matches')

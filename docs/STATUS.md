@@ -1,6 +1,6 @@
 # Port status
 
-Updated December 27, 2026. The full port is not yet complete.
+Updated December 28, 2026. The full port is not yet complete.
 
 | Component | Implementation | Confirmed checks |
 | --- | --- | --- |
@@ -44,6 +44,12 @@ Offline tests cover server selection, the loading screen, the bundled Claim Hive
 with an E prompt, all six spawn routes and cancellation. The saved frames contain no
 positive example of the Claim Hive prompt.
 
+The December 28 incident recorded an idle disconnect 20 minutes and 16 seconds after
+the macro stopped. Sober wrote this as a NetworkClient event with reason
+[278](https://robloxapi.github.io/ref/enum/ConnectionError.html). Replaying eight Sober
+logs from December 27 and 28 detected all six idle disconnects and one network disconnect.
+The reader ignores incomplete records and events preceding a later join.
+
 ## Image search audit
 
 Inventory labels now use upstream direction 5, selecting the top match in the leftmost column
@@ -80,6 +86,19 @@ accepted the other as either width. Tests also cover four-column boards without 
 Neither board size matched any of 177 saved Sober frames without an open game board.
 These included a Normal machine with a red cooldown timer and no E prompt. Replaying that
 frame produced no key presses and scheduled a retry in five minutes without recording a game.
+
+On December 28, replaying 177 Sober frames with the E key corner and fill checks retained
+14 visible prompts and rejected 63 matches on the Honey and Pollen bars. Restricting night
+confirmation to exact ground colours in the lower centre reduced matches from 111 to 14.
+The retained frames show snow at the hive at night. Grass at night remains unverified in game.
+
+The saved Night failure frame shows the normal HUD without a board. The frame before
+activation was unavailable, so the replay used an E prompt from another interaction
+followed by the failure frame. The macro checked 25 frames over five seconds, sent no
+mouse clicks and scheduled Night for retry after five minutes. A route trace using
+the bundled respawn landmark and saved HUD frames continued to Extreme. Replaying
+daylight after the reset skipped the Night route entirely. The route and recovery
+still need a live check.
 
 ## Sober validation
 

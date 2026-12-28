@@ -36,6 +36,39 @@ class MemoryMatchScreenTests(unittest.TestCase):
         self.engine.input = TraceInput()
         self.engine.motion = Motion(self.engine.input, self.engine.config)
 
+    def add_hud(self, frame):
+        middle = frame.shape[1]//2
+        for x in (middle-300, middle):
+            frame[22:58, x:x+294, :3] = [228, 233, 235]
+            frame[26:54, x+60:x+288, :3] = 110
+        text = self.engine.vision.templates.get('offset/toppollen')
+        ink = text[:, :, 3] > 0
+        frame[36:46, middle+8:middle+49][ink] = text[ink]
+
+    def add_button(self, frame):
+        # Key cap and E glyph from the 1440p interaction prompt.
+        key = frame[58:124, 320:393, :3]
+        key[:] = [144, 144, 149]
+        key[4:-4, 4:-4] = [238, 238, 242]
+        key[19:53, 28:32] = 88
+        for y in (19, 34, 49):
+            key[y:y+4, 28:48] = 88
+
+    def test_night_requires_exact_ground_below_centre(self):
+        vision = self.engine.vision
+        for terrain in ('snow', 'grass'):
+            with self.subTest(terrain=terrain):
+                ground = vision.templates.get('night/confirm_night/' + terrain)
+                frame = np.full((700, 1400, 4), 255, np.uint8)
+                frame[22:32, 600:610] = ground
+                frame[450:460, 50:60] = ground
+                frame[450:460, 660:670] = ground
+                frame[450:460, 660:670, 0] += 1
+                self.assertFalse(vision.confirm_night(frame))
+                frame[450:460, 660:670] = ground
+                self.assertTrue(vision.confirm_night(frame))
+                self.assertTrue(vision.confirm_night(frame[150:550, 400:1000]))
+
     def test_grid_without_readable_title_selects_the_right_board_size(self):
         for columns, back in [(4, (177, 128, 62)), (5, (190, 140, 67))]:
             frame = board_frame(columns, back)
@@ -89,9 +122,18 @@ class MemoryMatchScreenTests(unittest.TestCase):
     def test_already_open_board_does_not_press_e(self):
         match = MemoryMatch(self.engine, 'Normal')
         frame = board_frame(4)
-        frame[70:74, 320:370] = self.engine.vision.templates.get('general/e_button')
+        self.add_button(frame)
         self.assertTrue(match.activate(match.machine_prompt(frame)))
         self.assertEqual([], self.engine.input.events)
+
+    def test_hud_and_light_strip_are_not_an_e_prompt(self):
+        match = MemoryMatch(self.engine, 'Night')
+        frame = np.full((700, 1000, 4), [25, 35, 45, 255], np.uint8)
+        self.add_hud(frame)
+        self.assertTrue(self.engine.has('general/e_button', frame, 15, True))
+        self.assertFalse(match.machine_prompt(frame))
+        frame[70:74, 320:370] = self.engine.vision.templates.get('general/e_button')
+        self.assertFalse(match.machine_prompt(frame))
 
     def test_unavailable_machine_defers_without_input_or_success(self):
         match = MemoryMatch(self.engine, 'Normal')
@@ -109,19 +151,50 @@ class MemoryMatchScreenTests(unittest.TestCase):
     def test_available_machine_presses_e_once(self):
         match = MemoryMatch(self.engine, 'Normal')
         frame = np.full((700, 1000, 4), [25, 35, 45, 255], np.uint8)
-        frame[70:74, 320:370] = self.engine.vision.templates.get('general/e_button')
+        self.add_button(frame)
         self.assertTrue(match.activate(match.machine_prompt(frame)))
         self.assertEqual([('e', True), ('e', False)], [event[1:] for event in self.engine.input.events])
+
+    def test_e_without_board_defers_only_night_and_never_clicks(self):
+        match = MemoryMatch(self.engine, 'Night')
+        frame = np.full((700, 1000, 4), [25, 35, 45, 255], np.uint8)
+        self.add_hud(frame)
+        prompt = frame.copy()
+        self.add_button(prompt)
+        self.assertTrue(match.activate(match.machine_prompt(prompt)))
+        self.assertFalse(match.board_open(frame))
+        self.assertFalse(match.board_timeout(frame))
+        self.assertEqual([('e', True), ('e', False)], [event[1:] for event in self.engine.input.events])
+        saved = State(self.engine.state.path).data
+        self.assertEqual({'memorymatch-Night': 10300}, saved['retry_after'])
+        self.assertEqual({}, saved['completed'])
+        self.assertEqual({'collection_failures': 1}, saved['stats'])
+
+    def test_unrecognized_screen_or_visible_cards_cannot_be_skipped_after_e(self):
+        match = MemoryMatch(self.engine, 'Night')
+        blank = np.zeros((700, 1000, 4), np.uint8)
+        partial = board_frame(4)
+        partial[270:510, 340:660, :3] = [235, 200, 76]
+        wide = board_frame(5)
+        self.add_hud(partial)
+        self.add_hud(wide)
+        for frame in (blank, partial, wide):
+            self.assertFalse(match.board_open(frame))
+            with self.assertRaises(DetectionError):
+                match.board_timeout(frame)
+        self.assertEqual([], self.engine.input.events)
 
     def test_disconnection_is_not_an_unavailable_machine(self):
         match = MemoryMatch(self.engine, 'Normal')
         frame = np.full((700, 1000, 4), [25, 35, 45, 255], np.uint8)
-        frame[70:74, 320:370] = self.engine.vision.templates.get('general/e_button')
+        self.add_button(frame)
         template = self.engine.vision.templates.get('general/disconnected')
         h, w = template.shape[:2]
         frame[300:300+h, 400:400+w] = template
         with self.assertRaises(Disconnected):
             match.machine_prompt(frame)
+        with self.assertRaises(Disconnected):
+            match.board_open(frame)
 
 
 class BoardRecognitionTests(unittest.TestCase):
