@@ -5,13 +5,19 @@ from unittest.mock import Mock
 import numpy as np
 from natro_linux.config import Config
 from natro_linux.engine import ConversionProgress, Engine, HiveError
+from natro_linux.motion import Motion
+from natro_linux.platform import TraceInput
 from natro_linux.scheduler import State
-from natro_linux.vision import Vision
 
 
 class HivePromptTests(unittest.TestCase):
     def setUp(self):
-        self.vision = Vision()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.engine = Engine(Config(ui_offset=22), state=State(Path(directory.name)/'state.json'))
+        self.engine.input = TraceInput()
+        self.engine.motion = Motion(self.engine.input, self.engine.config, self.engine.control)
+        self.vision = self.engine.vision
         self.frame = np.full((400, 900, 4), [40, 130, 20, 255], np.uint8)
         self.frame[58:138, 250:650, :3] = [55, 110, 180]
         for key, x, y in [('general/colhey', 390, 65), ('convert/collectpollen', 388, 94)]:
@@ -54,13 +60,61 @@ class HivePromptTests(unittest.TestCase):
         self.frame[62:66, 274:324] = self.vision.templates.get('general/e_button')
         self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
         self.frame[114:123, 271:282] = self.vision.templates.get('legacy/e_button')
-        self.assertEqual('make', self.vision.conversion_prompt(self.frame, 22))
+        self.assertEqual('make', self.engine.start_conversion(self.frame))
+        self.assertEqual([('e', True), ('e', False)], [event[1:] for event in self.engine.input.events])
         self.frame[58:124, 340:620, :3] = 255
         self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
         self.frame[58:124, 340:620, :3] = [156, 34, 26]
         self.assertEqual('active', self.vision.conversion_prompt(self.frame, 22))
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22, require_hive=True))
         self.frame[114:123, 271:282] = 0
         self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
+
+    def test_stop_making_honey_confirms_ownership_only_with_key_and_complete_label(self):
+        self.frame[58:124, 340:620, :3] = [155, 33, 25]
+        # Horizontal extents of the white letters on the December 29 banner.
+        for start, width in ((-92, 14), (-75, 8), (-64, 12), (-48, 13),
+                             (-23, 17), (-2, 12), (13, 13), (32, 2), (39, 12), (55, 13),
+                             (80, 14), (99, 12), (115, 12), (130, 12), (145, 15)):
+            self.frame[85:89, 450+start:450+start+width, :3] = [247, 255, 249]
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22, require_hive=True))
+        self.frame[62:66, 274:324] = self.vision.templates.get('general/e_button')
+        self.frame[114:123, 271:282] = self.vision.templates.get('legacy/e_button')
+        self.assertEqual('active', self.engine.start_conversion(self.frame))
+        self.assertFalse(self.engine.input.events)
+        self.assertEqual(0, self.engine.motion.now())
+        self.frame[85:89, 482:484, :3] = [155, 33, 25]
+        self.assertIsNone(self.engine.start_conversion(self.frame))
+        self.assertFalse(self.engine.input.events)
+
+    def test_unfilled_pollen_counter_needs_the_zero_and_slash(self):
+        # Foreground of "0/" on the incident frame, with the capacity omitted.
+        rows = (
+            '.................#..',
+            '......###........#..',
+            '....######......##..',
+            '....##..###.....##..',
+            '...###...##.....#...',
+            '...##....##.....#...',
+            '...##....##.....#...',
+            '...##....###...##...',
+            '...##....##....##...',
+            '...##....##....#....',
+            '...###...##....#....',
+            '....##..###...##....',
+            '....######....##....',
+            '......###.....#.....',
+            '..............#.....',
+            '..............#.....',
+            '.............##.....',
+            '.............##.....',
+        )
+        self.frame[28:54, 512:532, :3] = 98
+        self.assertIsNone(self.vision.backpack(self.frame, None, 22))
+        self.frame[33:51, 512:532, :3][np.array([list(row) for row in rows]) == '#'] = 255
+        self.assertEqual(0, self.vision.backpack(self.frame, None, 22))
+        self.frame[28:54, 525:532, :3] = 98
+        self.assertIsNone(self.vision.backpack(self.frame, None, 22))
 
     def test_calibration_must_fit_the_current_pollen_counter(self):
         valid = [512, 27, 216, 3]
@@ -85,34 +139,21 @@ class HivePromptTests(unittest.TestCase):
         self.frame[94:120, 250:650, :3] = [55, 110, 180]
         self.assertFalse(self.vision.empty_hive(self.frame, 22))
 
-    def engine(self, directory):
-        e = Engine(Config(ui_offset=22), state=State(Path(directory)/'state.json'))
-        e.frame = Mock(return_value=self.frame)
-        e.input = Mock()
-        e.motion = Mock()
-        e.motion.vars = {'a_keydelay': 50}
-        e.has = Mock(return_value=False)
-        e.dismiss_dialogs = Mock()
-        e.check_disconnected = Mock()
-        e.wait_for = Mock(return_value=True)
-        return e
-
     def test_empty_backpack_needs_no_e_button_or_conversion_key(self):
-        with tempfile.TemporaryDirectory() as directory:
-            e = self.engine(directory)
-            e.convert()
-            e.motion.press.assert_not_called()
-            e.motion.wait.assert_not_called()
+        self.assertEqual('empty', self.engine.start_conversion(self.frame))
+        self.assertFalse(self.engine.input.events)
+        self.assertEqual(0, self.engine.motion.now())
 
     def test_reset_accepts_empty_prompt_after_camera_alignment(self):
-        with tempfile.TemporaryDirectory() as directory:
-            e = self.engine(directory)
-            e.vision.hive = Mock(return_value=True)
-            e.reset()
-            self.assertTrue(e.at_hive)
-            self.assertEqual(1, e.state.data['stats']['resets'])
-            e.vision.hive.assert_called_once()
-            self.assertEqual(1, e.motion.send.call_count)
+        e = self.engine
+        self.frame[-40:, :220] = np.tile(self.vision.templates.get('reset/hive/day'), (10, 10, 1))
+        e.frame = Mock(return_value=self.frame)
+        e.reset()
+        self.assertTrue(e.at_hive)
+        self.assertEqual(1, e.state.data['stats']['resets'])
+        self.assertEqual(['esc', 'r', 'enter'] + ['.'] * 4 + ['o'] * 5,
+                         [key for _, key, down in e.input.events if down])
+        self.assertFalse(e.input.held)
 
 
 class ConversionProgressTests(unittest.TestCase):

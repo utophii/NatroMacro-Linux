@@ -136,7 +136,8 @@ def main(argv=None):
                       'width': image.width(), 'height': image.height()}
             if offset is not None:
                 region = vision.pollen_region(frame, config.backpack_region, offset)
-                result.update(backpack_percent=vision.backpack(frame, region, offset),
+                result.update(hive_prompt=vision.conversion_prompt(frame, offset, require_hive=True),
+                              backpack_percent=vision.backpack(frame, region, offset),
                               backpack_region_ignored=region != config.backpack_region,
                               buffs=asdict(vision.buffs(frame, offset)),
                               nectars={n: nectar_percent(frame, n, offset) for n in NECTAR_COLORS},

@@ -6,7 +6,7 @@ from unittest import TestCase
 import numpy as np
 
 from natro_linux.config import Config, PUBLIC_SERVER, validate_server_url
-from natro_linux.engine import ConversionFailed, Engine
+from natro_linux.engine import ConversionFailed, Engine, ResetFailed
 from natro_linux.motion import Cancelled, Motion
 from natro_linux.platform import TraceInput
 from natro_linux.reconnect import (Disconnected, GameLoad, Reconnector, SoberLog,
@@ -141,6 +141,19 @@ class RejoinVisionTests(TestCase):
         with self.assertRaises(Disconnected):
             self.load.observe(self.frame, 0)
 
+    def test_hovering_pointer_can_split_the_reconnect_button_edge(self):
+        edge = self.vision.templates.get('general/disconnected')
+        # A pointer in the middle breaks every 100-pixel run on the upper edge.
+        self.frame[310:328, 462:622] = np.tile(edge, (1, 2, 1))[:, :160]
+        self.frame[310:328, 534:550, :3] = 0
+        self.frame[346:364, 10:110] = edge[::-1]
+        self.assertFalse(self.vision.disconnected(self.frame))
+        self.frame[346:364, 462:562] = edge[::-1]
+        with self.assertRaises(Disconnected):
+            self.load.observe(self.frame, 1)
+        self.frame[310:328, 462:622, :3] = 0
+        self.assertFalse(self.vision.disconnected(self.frame))
+
     def test_claim_requires_both_e_and_lettering(self):
         self.place('reconnect/claimhive', 440, 82)
         self.assertFalse(self.vision.claim_hive(self.frame, 22))
@@ -217,9 +230,11 @@ class RejoinControlTests(TestCase):
         with self.assertRaisesRegex(Disconnected, 'выключен'):
             self.engine.reconnect()
         with self.assertRaisesRegex(ConversionFailed, 'timeout'):
-            self.engine.reconnect(conversion_error=ConversionFailed('timeout'))
+            self.engine.reconnect(hive_error=ConversionFailed('timeout'))
+        with self.assertRaisesRegex(ResetFailed, 'reset'):
+            self.engine.reconnect(hive_error=ResetFailed('reset'))
 
-    def test_one_conversion_rejoin_per_cycle_does_not_limit_real_disconnects(self):
+    def test_reset_and_conversion_share_one_rejoin_without_limiting_disconnects(self):
         e = self.engine
         e.config.server_url = SHARE
         trace = e.input = TraceInput()
@@ -234,14 +249,16 @@ class RejoinControlTests(TestCase):
 
         e.emit = stop_before_window_actions
         with self.assertRaises(Cancelled):
-            e.reconnect(conversion_error=ConversionFailed('timeout'))
+            e.reconnect(hive_error=ConversionFailed('timeout'))
         self.assertFalse(trace.held)
         self.assertEqual('timeout', events[0])
         self.assertIn('VIP-сервер', events[1])
         self.assertNotIn(CODE, str(events))
         e.control.stopped.clear()
         with self.assertRaisesRegex(ConversionFailed, 'still stuck'):
-            e.reconnect(conversion_error=ConversionFailed('still stuck'))
+            e.reconnect(hive_error=ConversionFailed('still stuck'))
+        with self.assertRaisesRegex(ResetFailed, 'reset'):
+            e.reconnect(hive_error=ResetFailed('reset'))
         self.assertEqual(2, len(events))
         with self.assertRaises(Cancelled):
             e.reconnect()

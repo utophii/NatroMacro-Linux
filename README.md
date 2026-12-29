@@ -75,13 +75,19 @@ hive first and looks for a free one if necessary. It resumes the interrupted fie
 from the confirmed hive. The slot used for routes changes only for the current game
 session. The next rejoin starts with the saved server and hive preference.
 
+After a reset the macro aligns the camera and checks the hive prompt. If it sees
+**Stop Making Honey**, it follows the conversion already in progress without pressing E.
+The standard Pollen reader checks for a leading `0/` when the bar has no readable fill
+colour. Three consecutive low readings can finish the backpack check even if the bees
+are still converting a balloon.
+
 If the hive prompt disappears for three consecutive checks, Make Honey never starts,
 or conversion times out, the macro checks that the BSS interface is still visible.
-It then resets to the hive and retries conversion once. If the retry fails, the macro
-stops when automatic rejoin is off. With rejoin enabled, it runs the server sequence
-above. If conversion and its retry fail again before a gathering cycle completes,
-the macro stops to avoid repeated restarts. A detected disconnect goes directly to
-the disconnect handler.
+It then resets to the hive and retries conversion once. Three unsuccessful resets
+or a failed conversion retry can trigger the server sequence above. Both failures
+share a limit of one automatic rejoin per completed gathering cycle. The macro stops
+if rejoin is off, the BSS interface cannot be verified or the limit has been reached.
+An actual disconnect is handled separately, even after this limit has been reached.
 
 Automatic rejoin is experimental. The full disconnect, launch and hive claim sequence
 has not yet been verified in a live game.
@@ -96,8 +102,8 @@ python -m natro_linux inspect /tmp/natro-bss.png
 
 `doctor --check-input` creates and closes virtual devices without sending game input.
 `snapshot --focus` focuses the window and saves a screenshot.
-`inspect` reads a saved PNG and reports BSS recognition, the disconnect dialog, buffs,
-nectar, and visible quests.
+`inspect` reads a saved PNG and reports BSS recognition, the disconnect dialog, the hive
+prompt (`make`, `active`, `empty` or `null`), Pollen, buffs, nectar and visible quests.
 It does not connect to Wayland or send input.
 
 BSS recognition does not require an open game menu. It checks the Pollen label and the layout

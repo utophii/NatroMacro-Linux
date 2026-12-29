@@ -66,6 +66,22 @@ It recovered from a lost prompt and a timeout. After a second failure the trace 
 the first VIP attempt with rejoin enabled and stopped with an error when disabled.
 The trace ended before any window action.
 
+On December 29 at 19:18:16 Moscow time, hive confirmation failed while the diagnostic
+frame showed Stop Making Honey and zero pollen. Sober logged reason 278 at 19:38:30.
+The hive check now verifies the E key, red banner and three-word layout before
+accepting an active conversion. The Pollen reader recognises the leading `0/` at
+three observed font sizes. Replay of 177 frames found 12 active conversions, two
+Make Honey prompts and 68 empty instructions, with no disconnect matches. Both
+disconnect screenshots were recognised, including the one with the pointer covering
+the top of Reconnect.
+
+An isolated Niri session displayed the saved frames in a Qt window and used the
+native input helper and grim. The bundled landmark supplied the missing camera angle.
+The window received no E press for the active or empty prompt and one for Make Honey.
+Three failed resets with the BSS interface visible reached the first rejoin attempt.
+An unrecognised screen blocked recovery. The check stopped before closing a window
+or starting Sober.
+
 ## Image search audit
 
 Inventory labels now use upstream direction 5, selecting the top match in the leftmost column

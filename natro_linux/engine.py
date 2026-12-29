@@ -18,6 +18,10 @@ class HiveError(DetectionError):
     """The hive could not be confirmed or conversion stalled."""
 
 
+class ResetFailed(HiveError):
+    """All reset attempts failed with the BSS HUD still visible."""
+
+
 class ConversionFailed(HiveError):
     """Conversion still failed after returning to the hive on a recognized HUD."""
 
@@ -78,7 +82,7 @@ class Engine:
         self.output = None
         self.buff_sampler = None
         self.session_log = None
-        self.rejoined_for_conversion = False
+        self.rejoined_for_hive = False
         self.beesmas_active: bool | None = None
         self._beesmas_check = None
         # Optional evidence hook, called from the buff sampler thread.
@@ -379,6 +383,7 @@ class Engine:
         self.status('Возврат', 'Сброс персонажа и поиск улья')
         self.input.release_all()
         self.at_hive = False
+        landmark_seen = False
         for attempt in range(3):
             self.check_disconnected()
             self.dismiss_dialogs()
@@ -397,6 +402,7 @@ class Engine:
                 frame = self.frame(fresh=True)
                 self.check_disconnected(frame)
                 if self.vision.hive(frame):
+                    landmark_seen = True
                     self.status('Улей', 'Ориентир камеры найден, проверка подсказки')
                     self.motion.press('.', 4)
                     if self.camera_down:
@@ -404,7 +410,7 @@ class Engine:
                         self.camera_down = False
                     self.motion.press('o', 5)
                     self.motion.wait(.5)
-                    if self.confirm_hive():
+                    if self.wait_for(self.hive_prompt, 1, .25):
                         self.at_hive = True
                         self.state.increment('resets')
                         return
@@ -413,14 +419,25 @@ class Engine:
                     self.motion.press('pageup' if self.camera_down else 'pagedown')
                     self.camera_down = not self.camera_down
             self.status('Повтор', f'Улей не распознан, попытка {attempt+1}/3')
-        raise HiveError('Не удалось подтвердить улей. Проверь номер улья, масштаб интерфейса и шаблоны в диагностике.')
+        reason = 'не распознана подсказка улья' if landmark_seen else 'не найден ориентир камеры у улья'
+        error = ResetFailed(f'После трёх сбросов персонажа {reason}.')
+        self.check_recovery_hud(error)
+        raise error
+
+    def check_recovery_hud(self, error):
+        # A disconnect takes precedence over local recovery. Do not reset or
+        # restart Sober on an unknown screen or after a HUD layout change.
+        frame = self.frame(fresh=True)
+        self.check_disconnected(frame)
+        if self.vision.hud_offset(frame) != self.config.ui_offset:
+            raise HiveError(f'{error} Интерфейс BSS не распознан, восстановление остановлено.') from error
 
     def confirm_hive(self):
         frame = self.frame(fresh=True)
-        return self.hive_prompt(frame)
+        return bool(self.hive_prompt(frame))
 
     def hive_prompt(self, frame):
-        return self.vision.conversion_prompt(frame, self.config.ui_offset) in ('make', 'empty')
+        return self.vision.conversion_prompt(frame, self.config.ui_offset, require_hive=True)
 
     def goto_cannon(self):
         self.status('Маршрут', 'Красная пушка')
@@ -465,21 +482,26 @@ class Engine:
         self.status('Конвертация', 'Рюкзак')
         self.input.release_all()
         for attempt in range(2):
+            if attempt:
+                self.reset()
             try:
-                if attempt:
-                    self.reset()
                 return self.convert_at_hive()
             except HiveError as exc:
                 self.at_hive = False
-                # Check a fresh frame before sending reset keys or requesting
-                # a rejoin. A disconnect takes precedence over local recovery.
-                frame = self.frame(fresh=True)
-                self.check_disconnected(frame)
-                if self.vision.hud_offset(frame) != self.config.ui_offset:
-                    raise HiveError(f'{exc} Интерфейс BSS не распознан, восстановление остановлено.') from exc
+                self.check_recovery_hud(exc)
                 if attempt:
                     raise ConversionFailed(f'Повтор конвертации не удался. {exc}') from exc
                 self.status('Конвертация', f'{exc} Возвращаюсь к улью для повторной попытки.')
+
+    def start_conversion(self, frame):
+        self.check_disconnected(frame)
+        prompt = self.hive_prompt(frame)
+        if prompt == 'make':
+            self.motion.press('e')
+            self.motion.wait(1)
+        elif prompt == 'active':
+            self.status('Конвертация', 'Пчёлы уже делают мёд, жду опустошения рюкзака')
+        return prompt
 
     def convert_at_hive(self):
         offset = self.config.ui_offset
@@ -487,20 +509,17 @@ class Engine:
             if sample:
                 self.motion.wait(.25)
             frame = self.frame(fresh=True)
-            self.check_disconnected(frame)
-            prompt = self.vision.conversion_prompt(frame, offset)
+            started = self.motion.now()
+            prompt = self.start_conversion(frame)
             if prompt == 'empty':
                 self.status('Конвертация', 'Рюкзак уже пуст')
                 return
-            if prompt == 'make':
+            if prompt in ('make', 'active'):
                 break
         else:
-            raise HiveError('Не вижу подсказку Make Honey у улья.')
-        started = self.motion.now()
-        self.motion.press('e')
-        self.motion.wait(1)
+            raise HiveError('Не вижу подсказку конвертации у улья.')
         deadline = started + self.config.convert_timeout
-        progress = ConversionProgress()
+        progress = ConversionProgress(active_seen=prompt == 'active')
         while self.motion.now() < deadline:
             frame = self.frame(fresh=True)
             self.check_disconnected(frame)
@@ -648,7 +667,7 @@ class Engine:
             self.reset()
         self.convert()
         self.state.increment('cycles')
-        self.rejoined_for_conversion = False
+        self.rejoined_for_hive = False
 
     def collect(self, collection):
         if collection.cannon_only and self.config.move_method != 'Cannon':
@@ -670,14 +689,14 @@ class Engine:
         self.state.failed(collection.name)
         self.status('Не удалось собрать', collection.title + ', повтор через 5 минут')
 
-    def reconnect(self, *, conversion_error=None):
-        if conversion_error is not None:
+    def reconnect(self, *, hive_error=None):
+        if hive_error is not None:
             # Keep the limit across window changes, pauses and pre-field
             # conversions. Only a completed gathering cycle clears it.
-            if not self.config.reconnect or self.rejoined_for_conversion:
-                raise conversion_error
-            self.rejoined_for_conversion = True
-            self.status('Автоперезаход', str(conversion_error))
+            if not self.config.reconnect or self.rejoined_for_hive:
+                raise hive_error
+            self.rejoined_for_hive = True
+            self.status('Автоперезаход', str(hive_error))
         Reconnector(self).run()
 
     def run_memory_matches(self):
@@ -716,8 +735,8 @@ class Engine:
                     index += 1
                 except RestartCycle:
                     self.status('Возобновление', 'Повтор цикла от улья')
-                except ConversionFailed as exc:
-                    self.reconnect(conversion_error=exc)
+                except (ResetFailed, ConversionFailed) as exc:
+                    self.reconnect(hive_error=exc)
                 except Disconnected as exc:
                     self.status('Отключение', str(exc))
                     self.reconnect()

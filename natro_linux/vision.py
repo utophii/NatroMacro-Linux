@@ -193,6 +193,15 @@ SOBER_HASTE_ROWS = {
 }
 
 
+# The Pollen bar has no coloured fill at zero. These are white pixel counts
+# per column of the leading "0/" at the three text sizes seen in Sober.
+SOBER_ZERO_POLLEN_COLUMNS = {
+    (0, 0, 0, 7, 11, 6, 4, 4, 6, 11, 9, 1, 0, 2, 7, 6, 7, 4, 0, 0),
+    (0, 0, 0, 7, 9, 8, 4, 4, 4, 6, 11, 7, 0, 0, 4, 6, 7, 7, 3, 0),
+    (0, 0, 0, 6, 10, 12, 6, 4, 4, 4, 12, 10, 4, 0, 1, 5, 7, 7, 7, 4),
+}
+
+
 class Vision:
     def __init__(self, templates=None):
         self.templates = templates or Templates()
@@ -229,7 +238,15 @@ class Vision:
         # dialog may trigger a restart, never a similar edge in a sidebar.
         height, width = frame.shape[:2]
         x, y = max(0, width//2-200), max(0, height//2-140)
-        return self.has(frame, 'general/disconnected', 15, (x, y, min(width, 400), min(height, 280)))
+        if self.has(frame, 'general/disconnected', 15, (x, y, min(width, 400), min(height, 280))):
+            return True
+        # A pointer can split the top edge of the 36px-high Reconnect button.
+        # Require its full inverted lower edge and a surviving half of the top
+        # edge in the lower right of the dialog.
+        button = frame[height//2+50:height//2+125, width//2:width//2+190]
+        edge = self.templates.get('general/disconnected')
+        return bool(find_all(button[36:], edge[::-1], 15)
+                    and find_all(button[:-36], edge[:, :edge.shape[1]//2], 15))
 
     def confirm_night(self, frame):
         # nm_confirmNight looks for the exact ground colour below the centre.
@@ -262,19 +279,33 @@ class Vision:
         return (self.interaction_key(frame, offset)
                 and self._prompt_text(frame, offset, 'reconnect/claimhive'))
 
-    def conversion_prompt(self, frame, offset):
+    def conversion_prompt(self, frame, offset, *, require_hive=False):
         if self.empty_hive(frame, offset):
             return 'empty'
         if not self.interaction_key(frame, offset):
             return None
         if self._prompt_text(frame, offset, 'convert/makehoney'):
             return 'make'
-        # Stop Making Honey has a red banner. Only use it to track progress
-        # after pressing E at a confirmed hive, never to identify an owned hive.
+        # A red E prompt suffices to track an ongoing conversion. To establish
+        # ownership before pressing E, also verify the Stop Making Honey text.
         middle = frame.shape[1]//2
         panel = frame[offset+36:offset+102, middle-110:middle+170, :3].astype(np.int16)
         red = panel[:, :, 0] - panel[:, :, 1:].max(2) > 60
-        return 'active' if red.mean() > .5 else None
+        if red.mean() > .5 and (not require_hive or self._stop_making_honey(panel)):
+            return 'active'
+        return None
+
+    @staticmethod
+    def _stop_making_honey(panel):
+        # Sober leaves 12 pixels between these words and at most 6 between
+        # letters. Check the widths and letter counts of all three words.
+        columns = np.flatnonzero((panel.min(2) >= 235).sum(0) >= 2)
+        words = np.split(columns, np.flatnonzero(np.diff(columns) > 8) + 1)
+        expected = ((57, 4), (91, 6), (80, 5))
+        return len(words) == 3 and all(
+            abs(word[-1] - word[0] + 1 - width) <= 3
+            and np.count_nonzero(np.diff(word) > 1) + 1 == letters
+            for word, (width, letters) in zip(words, expected))
 
     def sprinkler_position(self, frame, offset, beesmas_active):
         """Port of nm_LocateSprinkler. Returns the saturator's top-left corner or None."""
@@ -452,7 +483,13 @@ class Vision:
             x, y = frame.shape[1]//2+62, offset+6
             if y >= frame.shape[0] or x >= frame.shape[1]:
                 return None
-            return backpack_color(frame[y,x,:3])
+            value = backpack_color(frame[y, x, :3])
+            if value is None:
+                # Unknown colours alone are not evidence of an empty pack.
+                prefix = frame[y:y+26, x:x+20, :3]
+                if tuple((prefix.min(2) > 200).sum(0)) in SOBER_ZERO_POLLEN_COLUMNS:
+                    return 0.
+            return value
         x, y, w, h = region
         if x+w > frame.shape[1] or y+h > frame.shape[0]:
             raise ValueError('Backpack calibration does not fit the captured window')
