@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 import numpy as np
 from natro_linux.config import Config
-from natro_linux.engine import Engine
+from natro_linux.engine import ConversionProgress, Engine, HiveError
 from natro_linux.scheduler import State
 from natro_linux.vision import Vision
 
@@ -27,6 +27,7 @@ class HivePromptTests(unittest.TestCase):
 
     def test_two_line_empty_hive_instruction(self):
         self.assertTrue(self.vision.empty_hive(self.frame, 22))
+        self.assertEqual('empty', self.vision.conversion_prompt(self.frame, 22))
 
     def test_single_line_does_not_confirm_hive(self):
         self.frame[94:120, 250:650, :3] = [55, 110, 180]
@@ -35,6 +36,39 @@ class HivePromptTests(unittest.TestCase):
     def test_white_block_does_not_confirm_hive(self):
         self.frame[58:138, 250:650, :3] = 255
         self.assertFalse(self.vision.empty_hive(self.frame, 22))
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
+
+    def test_hud_fill_and_single_line_cannot_start_conversion(self):
+        self.frame[58:138, 250:650, :3] = [55, 110, 180]
+        self.frame[22:26, 250:440, :3] = [228, 233, 235]
+        self.assertTrue(self.vision.has(self.frame, 'general/e_button', 15))
+        self.assertFalse(self.vision.interaction_key(self.frame, 22))
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
+        self.frame[94:111, 388:430] = self.vision.templates.get('convert/collectpollen')
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
+
+    def test_make_honey_requires_key_and_text_and_changes_to_red_while_active(self):
+        self.frame[58:138, 250:650, :3] = [43, 104, 197]
+        self.frame[89:103, 359:384] = self.vision.templates.get('convert/makehoney')
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
+        self.frame[62:66, 274:324] = self.vision.templates.get('general/e_button')
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
+        self.frame[114:123, 271:282] = self.vision.templates.get('legacy/e_button')
+        self.assertEqual('make', self.vision.conversion_prompt(self.frame, 22))
+        self.frame[58:124, 340:620, :3] = 255
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
+        self.frame[58:124, 340:620, :3] = [156, 34, 26]
+        self.assertEqual('active', self.vision.conversion_prompt(self.frame, 22))
+        self.frame[114:123, 271:282] = 0
+        self.assertIsNone(self.vision.conversion_prompt(self.frame, 22))
+
+    def test_calibration_must_fit_the_current_pollen_counter(self):
+        valid = [512, 27, 216, 3]
+        self.assertEqual(valid, self.vision.pollen_region(self.frame, valid, 22))
+        self.assertIsNone(self.vision.pollen_region(self.frame, valid, 40))
+        self.assertIsNone(self.vision.pollen_region(self.frame[:, :800], valid, 22))
+        self.assertIsNone(self.vision.pollen_region(self.frame, [79, 343, 604, 334], 22))
+        self.assertIsNone(self.vision.pollen_region(self.frame, None, 22))
 
     def test_translucent_performance_overlay_dimming_first_line(self):
         # The live failure contained grey strokes near RGB (139, 143, 140).
@@ -79,6 +113,38 @@ class HivePromptTests(unittest.TestCase):
             self.assertEqual(1, e.state.data['stats']['resets'])
             e.vision.hive.assert_called_once()
             self.assertEqual(1, e.motion.send.call_count)
+
+
+class ConversionProgressTests(unittest.TestCase):
+    def test_missing_prompt_cannot_count_as_empty_even_with_zero_reading(self):
+        progress = ConversionProgress()
+        self.assertFalse(progress.observe('active', 50))
+        self.assertFalse(progress.observe(None, 0))
+        self.assertFalse(progress.observe(None, 0))
+        with self.assertRaisesRegex(HiveError, 'пропала'):
+            progress.observe(None, 0)
+
+    def test_transient_loss_resets_empty_streak_and_allows_completion(self):
+        progress = ConversionProgress()
+        for prompt in ('active', 'active', None, None, 'active', None, None):
+            self.assertFalse(progress.observe(prompt, 0))
+        self.assertTrue(progress.observe('empty'))
+
+    def test_missed_e_is_not_success(self):
+        progress = ConversionProgress()
+        self.assertFalse(progress.observe('make', 0))
+        self.assertFalse(progress.observe('make', 0))
+        with self.assertRaisesRegex(HiveError, 'не начала'):
+            progress.observe('make', 0)
+
+    def test_returned_make_prompt_or_low_pollen_confirms_after_three_samples(self):
+        for prompt, pack in (('make', None), ('active', 1)):
+            with self.subTest(prompt=prompt):
+                progress = ConversionProgress()
+                self.assertFalse(progress.observe('active', 100))
+                self.assertFalse(progress.observe(prompt, pack))
+                self.assertFalse(progress.observe(prompt, pack))
+                self.assertTrue(progress.observe(prompt, pack))
 
 
 if __name__ == '__main__':

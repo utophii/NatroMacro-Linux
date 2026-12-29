@@ -1,6 +1,6 @@
 from __future__ import annotations
 from collections import deque
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from threading import Event
 import time
 from .beesmas import start_beesmas_check
@@ -12,6 +12,44 @@ from .platform import Niri, NativeInput, Capture, PlatformError, FocusLost, Geom
 from .reconnect import Disconnected, Reconnector, SoberLog
 from .scheduler import COLLECTIONS, State
 from .vision import DetectionError, Vision
+
+
+class HiveError(DetectionError):
+    """The hive could not be confirmed or conversion stalled."""
+
+
+class ConversionFailed(HiveError):
+    """Conversion still failed after returning to the hive on a recognized HUD."""
+
+
+@dataclass
+class ConversionProgress:
+    active_seen: bool = False
+    empty_samples: int = 0
+    missing_samples: int = 0
+
+    def observe(self, prompt, pack=None):
+        """Confirm completion or allow two transient frames during a prompt change."""
+        if prompt == 'empty':
+            return True
+        if prompt == 'active':
+            self.active_seen = True
+            empty = pack is not None and pack <= 1
+        elif prompt == 'make' and self.active_seen:
+            # Make Honey can return on completion. If it never went away,
+            # the original key press may have missed.
+            empty = True
+        else:
+            self.empty_samples = 0
+            self.missing_samples += 1
+            if self.missing_samples >= 3:
+                if prompt == 'make':
+                    raise HiveError('Игра не начала конвертацию после нажатия E.')
+                raise HiveError('Во время конвертации пропала подсказка улья.')
+            return False
+        self.missing_samples = 0
+        self.empty_samples = self.empty_samples + 1 if empty else 0
+        return self.empty_samples >= 3
 
 
 class Engine:
@@ -32,6 +70,7 @@ class Engine:
         self.window_id = None
         self.at_hive = False
         self.camera_down = False
+        self.backpack_region = config.backpack_region
         self.hotbar_last = {}
         self.frame_time = -1.
         self.cached_frame = None
@@ -39,6 +78,7 @@ class Engine:
         self.output = None
         self.buff_sampler = None
         self.session_log = None
+        self.rejoined_for_conversion = False
         self.beesmas_active: bool | None = None
         self._beesmas_check = None
         # Optional evidence hook, called from the buff sampler thread.
@@ -139,6 +179,9 @@ class Engine:
         self.shape = initial_frame.shape
         self.config.ui_offset = detected_offset
         self.status('Распознано', f'BSS, смещение UI {detected_offset}, захват {self.capture.backend}')
+        self.backpack_region = self.vision.pollen_region(initial_frame, self.config.backpack_region, detected_offset)
+        if self.config.backpack_region and self.backpack_region is None:
+            self.status('Калибровка', 'Область рюкзака вне полосы Pollen. Использую стандартный счётчик.')
         disconnected = Event()
 
         def check_focus():
@@ -219,15 +262,15 @@ class Engine:
         self.motion.checkpoint()
         if fresh or time.monotonic() - self.frame_time > .2:
             frame = self.capture.frame()
-            if self.shape is not None and frame.shape != self.shape:
-                raise DetectionError('Размер окна изменился. Перезапусти макрос после настройки окна.')
             if self.capture.output != self.output:
                 raise DetectionError('Окно перемещено на другой монитор. Перезапусти макрос.')
+            if self.config.reconnect:
+                self.check_disconnected(frame)
+            if self.shape is not None and frame.shape != self.shape:
+                raise DetectionError('Размер окна изменился. Перезапусти макрос после настройки окна.')
             self.shape = frame.shape
             self.cached_frame = frame
             self.frame_time = time.monotonic()
-            if self.config.reconnect:
-                self.check_disconnected(frame)
         return self.cached_frame
 
     def top(self, frame):
@@ -370,16 +413,14 @@ class Engine:
                     self.motion.press('pageup' if self.camera_down else 'pagedown')
                     self.camera_down = not self.camera_down
             self.status('Повтор', f'Улей не распознан, попытка {attempt+1}/3')
-        raise DetectionError('Не удалось подтвердить улей. Проверь номер улья, масштаб интерфейса и шаблоны в диагностике.')
+        raise HiveError('Не удалось подтвердить улей. Проверь номер улья, масштаб интерфейса и шаблоны в диагностике.')
 
     def confirm_hive(self):
         frame = self.frame(fresh=True)
         return self.hive_prompt(frame)
 
     def hive_prompt(self, frame):
-        return (self.vision.empty_hive(frame, self.config.ui_offset)
-                or self.has('convert/makehoney', frame, 8, True)
-                or self.has('convert/collectpollen', frame, 8, True))
+        return self.vision.conversion_prompt(frame, self.config.ui_offset) in ('make', 'empty')
 
     def goto_cannon(self):
         self.status('Маршрут', 'Красная пушка')
@@ -423,34 +464,53 @@ class Engine:
     def convert(self):
         self.status('Конвертация', 'Рюкзак')
         self.input.release_all()
-        if not self.confirm_hive():
-            raise DetectionError('Конвертация требует подтверждённого улья')
-        if self.vision.empty_hive(self.frame(fresh=True), self.config.ui_offset):
-            self.status('Конвертация', 'Рюкзак уже пуст')
-            return
+        for attempt in range(2):
+            try:
+                if attempt:
+                    self.reset()
+                return self.convert_at_hive()
+            except HiveError as exc:
+                self.at_hive = False
+                # Check a fresh frame before sending reset keys or requesting
+                # a rejoin. A disconnect takes precedence over local recovery.
+                frame = self.frame(fresh=True)
+                self.check_disconnected(frame)
+                if self.vision.hud_offset(frame) != self.config.ui_offset:
+                    raise HiveError(f'{exc} Интерфейс BSS не распознан, восстановление остановлено.') from exc
+                if attempt:
+                    raise ConversionFailed(f'Повтор конвертации не удался. {exc}') from exc
+                self.status('Конвертация', f'{exc} Возвращаюсь к улью для повторной попытки.')
+
+    def convert_at_hive(self):
+        offset = self.config.ui_offset
+        for sample in range(3):
+            if sample:
+                self.motion.wait(.25)
+            frame = self.frame(fresh=True)
+            self.check_disconnected(frame)
+            prompt = self.vision.conversion_prompt(frame, offset)
+            if prompt == 'empty':
+                self.status('Конвертация', 'Рюкзак уже пуст')
+                return
+            if prompt == 'make':
+                break
+        else:
+            raise HiveError('Не вижу подсказку Make Honey у улья.')
         started = self.motion.now()
-        if self.has('convert/makehoney', tolerance=8, top=True):
-            self.motion.press('e')
+        self.motion.press('e')
         self.motion.wait(1)
         deadline = started + self.config.convert_timeout
-        empty_samples = 0
+        progress = ConversionProgress()
         while self.motion.now() < deadline:
             frame = self.frame(fresh=True)
             self.check_disconnected(frame)
-            if self.vision.empty_hive(frame, self.config.ui_offset):
-                break
-            if not self.has('general/e_button', frame, 15, True):
-                raise DetectionError('Персонаж ушёл от улья во время конвертации')
-            pack = self.vision.backpack(frame, self.config.backpack_region, self.config.ui_offset)
-            empty = pack is not None and pack <= 1
-            # After conversion Roblox changes the prompt back to Make Honey.
-            empty = empty or self.has('convert/makehoney', frame, 8, True)
-            empty_samples = empty_samples + 1 if empty else 0
-            if empty_samples >= 3:
+            prompt = self.vision.conversion_prompt(frame, offset)
+            pack = self.vision.backpack(frame, self.backpack_region, offset) if prompt == 'active' else None
+            if progress.observe(prompt, pack):
                 break
             self.motion.wait(.5)
         else:
-            raise DetectionError('Истекло время конвертации. Проверь изображение игры.')
+            raise HiveError('Истекло время конвертации.')
         if self.config.balloon_seconds:
             self.status('Конвертация', 'Шар, заданное время')
             self.motion.wait(self.config.balloon_seconds)
@@ -564,7 +624,7 @@ class Engine:
             while self.motion.now()-start < field.minutes*60:
                 frame = self.frame(fresh=True)
                 self.check_disconnected(frame)
-                pack = self.vision.backpack(frame, self.config.backpack_region, self.config.ui_offset)
+                pack = self.vision.backpack(frame, self.backpack_region, self.config.ui_offset)
                 if pack is not None:
                     packs.append(pack)
                     if len(packs) >= 3 and sum(packs)/len(packs) >= field.backpack_limit:
@@ -588,6 +648,7 @@ class Engine:
             self.reset()
         self.convert()
         self.state.increment('cycles')
+        self.rejoined_for_conversion = False
 
     def collect(self, collection):
         if collection.cannon_only and self.config.move_method != 'Cannon':
@@ -599,7 +660,7 @@ class Engine:
             self.motion.run(collection.route)
             self.motion.wait(.5)
             self.check_disconnected()
-            if not self.has('general/e_button', tolerance=30, top=True):
+            if not self.vision.interaction_key(self.frame(), self.config.ui_offset):
                 continue
             self.motion.press('e')
             self.motion.wait(collection.settle)
@@ -609,7 +670,14 @@ class Engine:
         self.state.failed(collection.name)
         self.status('Не удалось собрать', collection.title + ', повтор через 5 минут')
 
-    def reconnect(self):
+    def reconnect(self, *, conversion_error=None):
+        if conversion_error is not None:
+            # Keep the limit across window changes, pauses and pre-field
+            # conversions. Only a completed gathering cycle clears it.
+            if not self.config.reconnect or self.rejoined_for_conversion:
+                raise conversion_error
+            self.rejoined_for_conversion = True
+            self.status('Автоперезаход', str(conversion_error))
         Reconnector(self).run()
 
     def run_memory_matches(self):
@@ -619,7 +687,7 @@ class Engine:
                 continue
             try:
                 MemoryMatch(self, game, self.config.memory_match_ignore).run()
-            except (Cancelled, RestartCycle, Disconnected, FocusLost):
+            except (Cancelled, RestartCycle, Disconnected, HiveError, FocusLost):
                 raise
             except DetectionError as exc:
                 self.state.failed(task)
@@ -648,6 +716,8 @@ class Engine:
                     index += 1
                 except RestartCycle:
                     self.status('Возобновление', 'Повтор цикла от улья')
+                except ConversionFailed as exc:
+                    self.reconnect(conversion_error=exc)
                 except Disconnected as exc:
                     self.status('Отключение', str(exc))
                     self.reconnect()

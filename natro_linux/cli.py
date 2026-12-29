@@ -132,9 +132,12 @@ def main(argv=None):
             vision = Vision()
             offset = vision.hud_offset(frame)
             result = {'bss_recognized': offset is not None, 'ui_offset': offset,
+                      'disconnected': vision.disconnected(frame),
                       'width': image.width(), 'height': image.height()}
             if offset is not None:
-                result.update(backpack_percent=vision.backpack(frame, config.backpack_region, offset),
+                region = vision.pollen_region(frame, config.backpack_region, offset)
+                result.update(backpack_percent=vision.backpack(frame, region, offset),
+                              backpack_region_ignored=region != config.backpack_region,
                               buffs=asdict(vision.buffs(frame, offset)),
                               nectars={n: nectar_percent(frame, n, offset) for n in NECTAR_COLORS},
                               visible_quests=[q.as_dict() for q in visible_quests(frame, vision, offset)])

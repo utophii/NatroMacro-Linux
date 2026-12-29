@@ -256,11 +256,7 @@ class MemoryMatch:
         e = self.engine
         if self.board_open(frame):
             return 'board'
-        # The 50x4 fill alone also matches the Honey and Pollen bars. Check
-        # the key's lower left corner, as upstream does, below those bars.
-        region = (frame.shape[1]//2-200, e.config.ui_offset+36, 150, 70)
-        if (e.vision.has(frame, 'legacy/e_button', 15, region)
-                and e.vision.has(frame, 'general/e_button', 15, region)):
+        if e.vision.interaction_key(frame, e.config.ui_offset):
             return 'button'
         return False
 

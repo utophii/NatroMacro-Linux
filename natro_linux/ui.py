@@ -297,7 +297,8 @@ class MainWindow(QMainWindow):
         form.addRow('Автоперезаход', self.reconnect)
         form.addRow('Ссылка на VIP', self.server_url)
         reconnect_note = QLabel(
-            'При разрыве связи или закрытии Sober макрос заново откроет игру. '
+            'Если автоперезаход включён, макрос откроет игру заново при разрыве связи или закрытии Sober. '
+            'Если конвертация не удалась даже после возврата к улью, макрос попробует перезайти один раз за цикл сбора. '
             f'Если {SERVER_ATTEMPTS} попытки входа на VIP не удались, он перейдёт на публичный сервер. '
             'Если улей занят, макрос выберет свободный на время сеанса.')
         reconnect_note.setWordWrap(True)
@@ -341,7 +342,10 @@ class MainWindow(QMainWindow):
         load.clicked.connect(self.open_image)
         export.clicked.connect(self.save_image)
         clear.clicked.connect(lambda: self.select_backpack(None))
-        layout.addWidget(QLabel('Выдели внутреннюю область полосы рюкзака без текста и рамки. Координаты сохраняются относительно окна игры.'))
+        note = QLabel('Выдели область внутри полосы Pollen без текста и рамки. '
+                      'Если выделение выходит за границы полосы, макрос использует стандартный счётчик.')
+        note.setWordWrap(True)
+        layout.addWidget(note)
         self.image = ImageSelection()
         self.image.selected.connect(self.select_backpack)
         layout.addWidget(self.image, 1)

@@ -6,7 +6,7 @@ from unittest import TestCase
 import numpy as np
 
 from natro_linux.config import Config, PUBLIC_SERVER, validate_server_url
-from natro_linux.engine import Engine
+from natro_linux.engine import ConversionFailed, Engine
 from natro_linux.motion import Cancelled, Motion
 from natro_linux.platform import TraceInput
 from natro_linux.reconnect import (Disconnected, GameLoad, Reconnector, SoberLog,
@@ -145,6 +145,8 @@ class RejoinVisionTests(TestCase):
         self.place('reconnect/claimhive', 440, 82)
         self.assertFalse(self.vision.claim_hive(self.frame, 22))
         self.place('general/e_button', 274, 62)
+        self.assertFalse(self.vision.claim_hive(self.frame, 22))
+        self.place('legacy/e_button', 271, 114)
         self.assertTrue(self.vision.claim_hive(self.frame, 22))
         self.frame[82:102, 440:491, :3] = 255
         self.assertFalse(self.vision.claim_hive(self.frame, 22))
@@ -214,3 +216,33 @@ class RejoinControlTests(TestCase):
         self.engine.config.reconnect = False
         with self.assertRaisesRegex(Disconnected, 'выключен'):
             self.engine.reconnect()
+        with self.assertRaisesRegex(ConversionFailed, 'timeout'):
+            self.engine.reconnect(conversion_error=ConversionFailed('timeout'))
+
+    def test_one_conversion_rejoin_per_cycle_does_not_limit_real_disconnects(self):
+        e = self.engine
+        e.config.server_url = SHARE
+        trace = e.input = TraceInput()
+        e.motion = Motion(trace, e.config, e.control)
+        e.motion.send('{w down}{lbutton down}')
+        events = []
+
+        def stop_before_window_actions(event):
+            events.append(event['detail'])
+            if len(events) >= 2:
+                e.control.stop()
+
+        e.emit = stop_before_window_actions
+        with self.assertRaises(Cancelled):
+            e.reconnect(conversion_error=ConversionFailed('timeout'))
+        self.assertFalse(trace.held)
+        self.assertEqual('timeout', events[0])
+        self.assertIn('VIP-сервер', events[1])
+        self.assertNotIn(CODE, str(events))
+        e.control.stopped.clear()
+        with self.assertRaisesRegex(ConversionFailed, 'still stuck'):
+            e.reconnect(conversion_error=ConversionFailed('still stuck'))
+        self.assertEqual(2, len(events))
+        with self.assertRaises(Cancelled):
+            e.reconnect()
+        self.assertEqual(events[1], events[2])

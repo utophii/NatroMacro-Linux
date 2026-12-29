@@ -75,6 +75,14 @@ hive first and looks for a free one if necessary. It resumes the interrupted fie
 from the confirmed hive. The slot used for routes changes only for the current game
 session. The next rejoin starts with the saved server and hive preference.
 
+If the hive prompt disappears for three consecutive checks, Make Honey never starts,
+or conversion times out, the macro checks that the BSS interface is still visible.
+It then resets to the hive and retries conversion once. If the retry fails, the macro
+stops when automatic rejoin is off. With rejoin enabled, it runs the server sequence
+above. If conversion and its retry fail again before a gathering cycle completes,
+the macro stops to avoid repeated restarts. A detected disconnect goes directly to
+the disconnect handler.
+
 Automatic rejoin is experimental. The full disconnect, launch and hive claim sequence
 has not yet been verified in a live game.
 
@@ -88,7 +96,8 @@ python -m natro_linux inspect /tmp/natro-bss.png
 
 `doctor --check-input` creates and closes virtual devices without sending game input.
 `snapshot --focus` focuses the window and saves a screenshot.
-`inspect` reads a saved PNG and reports BSS recognition, buffs, nectar, and visible quests.
+`inspect` reads a saved PNG and reports BSS recognition, the disconnect dialog, buffs,
+nectar, and visible quests.
 It does not connect to Wayland or send input.
 
 BSS recognition does not require an open game menu. It checks the Pollen label and the layout
@@ -127,8 +136,10 @@ The saved hive slot, speed, buffs setting, field, and pattern are used. Validati
 standard Pollen reader and disables collections, Memory Match, planters, and timed hotbar items.
 It leaves the saved configuration and normal statistics unchanged.
 
-`inspect` and normal runs use the saved backpack region if one is set. A misplaced region can
-read as full even when the visible Pollen count is zero. To use the same reader as validation,
+`inspect` and normal runs use a saved backpack region only when it fits inside the Pollen
+counter at the current window size. Otherwise the macro logs the fallback to the standard
+reader and `inspect` reports `backpack_region_ignored`. The selection stays saved for other
+window sizes. To use the standard reader for every window,
 choose **Калибровка → Убрать область рюкзака** and save the settings.
 
 Keep Sober focused while it runs. `Ctrl+C` or `python -m natro_linux stop` stops the test.

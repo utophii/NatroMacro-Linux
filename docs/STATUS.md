@@ -1,6 +1,6 @@
 # Port status
 
-Updated December 28, 2026. The full port is not yet complete.
+Updated December 29, 2026. The full port is not yet complete.
 
 | Component | Implementation | Confirmed checks |
 | --- | --- | --- |
@@ -49,6 +49,22 @@ the macro stopped. Sober wrote this as a NetworkClient event with reason
 [278](https://robloxapi.github.io/ref/enum/ConnectionError.html). Replaying eight Sober
 logs from December 27 and 28 detected all six idle disconnects and one network disconnect.
 The reader ignores incomplete records and events preceding a later join.
+
+On December 29 the macro stopped at 06:55:56 Moscow time after a conversion timeout.
+Sober logged reason 278 at 07:11:12. The diagnostic frame showed the normal HUD without
+a hive prompt. The previous E check matched the Honey counter, and the saved backpack
+selection covered part of the world and reported 46.36% with only 1,671 of 112,096,886
+pollen. The macro now checks both the corner and fill of E below the counters and
+discards out-of-bounds selections for the session.
+
+Replay of 177 frames found 14 E prompts, including two Make Honey prompts and 11 active
+conversion banners. Both saved conversion sequences reached the empty instruction with
+one E press each. The supplied disconnect screenshot was detected during loading and
+conversion. All six idle events in three December 28 and 29 logs were detected.
+An offline trace used the bundled respawn landmark for the missing camera angle.
+It recovered from a lost prompt and a timeout. After a second failure the trace reached
+the first VIP attempt with rejoin enabled and stopped with an error when disabled.
+The trace ended before any window action.
 
 ## Image search audit
 
@@ -123,8 +139,8 @@ review outcome. The reports and screenshots stay under `~/.local/state/natro-lin
 
 Validation used the standard Pollen reader. On replay, the saved custom backpack region
 reported 81.46% for both the full and empty hive frames of `run-qn81k7sr`. The Pollen counters
-above were read directly from the screenshots. The custom region needs recalibration for
-normal runs at this size.
+above were read directly from the screenshots. At this size the saved region now falls
+outside the Pollen counter, so normal runs use the standard reader.
 
 The fifth run, `run-kuu0qgy2`, stopped near the red cannon on return when the buff sample
 exceeded two seconds. Six captures per method on the same full-screen window gave median

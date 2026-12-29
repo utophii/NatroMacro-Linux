@@ -241,19 +241,40 @@ class Vision:
         return any(self.has(frame, name, 0, region)
                    for name in self.templates.group('night/confirm_night/'))
 
-    def claim_hive(self, frame, offset):
-        """Check the E key and the Claim Hive lettering in the same prompt."""
+    def interaction_key(self, frame, offset):
+        # The pale 50x4 fill also matches the Honey and Pollen counters. Look
+        # below them and require the lower left corner of the key as well.
+        region = (frame.shape[1]//2-200, offset+36, 150, 70)
+        return (self.has(frame, 'legacy/e_button', 15, region)
+                and self.has(frame, 'general/e_button', 15, region))
+
+    def _prompt_text(self, frame, offset, lettering):
         middle = frame.shape[1]//2
-        top = offset + 36
-        if not self.has(frame, 'general/e_button', 15, (middle-200, top, 150, 70)):
-            return False
-        region = (middle-110, top, 280, 70)
-        for m in self.find(frame, 'reconnect/claimhive', 8, region, limit=8):
+        region = (middle-110, offset+36, 280, 70)
+        for m in self.find(frame, lettering, 8, region, limit=8):
             # The transparent spaces between strokes also match solid white.
             area = frame[m.y:m.y+m.height, m.x:m.x+m.width, :3]
             if (area.min(2) >= 235).mean() < .75:
                 return True
         return False
+
+    def claim_hive(self, frame, offset):
+        return (self.interaction_key(frame, offset)
+                and self._prompt_text(frame, offset, 'reconnect/claimhive'))
+
+    def conversion_prompt(self, frame, offset):
+        if self.empty_hive(frame, offset):
+            return 'empty'
+        if not self.interaction_key(frame, offset):
+            return None
+        if self._prompt_text(frame, offset, 'convert/makehoney'):
+            return 'make'
+        # Stop Making Honey has a red banner. Only use it to track progress
+        # after pressing E at a confirmed hive, never to identify an owned hive.
+        middle = frame.shape[1]//2
+        panel = frame[offset+36:offset+102, middle-110:middle+170, :3].astype(np.int16)
+        red = panel[:, :, 0] - panel[:, :, 1:].max(2) > 60
+        return 'active' if red.mean() > .5 else None
 
     def sprinkler_position(self, frame, offset, beesmas_active):
         """Port of nm_LocateSprinkler. Returns the saturator's top-left corner or None."""
@@ -414,6 +435,16 @@ class Vision:
             setattr(result, attribute, self.has(area, 'movement/' + name, tolerance, (0, 25, area.shape[1], 2)))
         result.bear = any(self.has(area, 'movement/pbmbear' + name, 8, (0, 25, area.shape[1], 2)) for name in ('brown','black','panda','polar','gummy','science','mother'))
         return result
+
+    @staticmethod
+    def pollen_region(frame, region, offset):
+        """Use a saved selection only inside the detected Pollen counter."""
+        if region is not None:
+            x, y, w, h = region
+            middle = frame.shape[1]//2
+            if middle+59 <= x and x+w <= middle+280 and offset+3 <= y and y+h <= offset+32:
+                return region
+        return None
 
     @staticmethod
     def backpack(frame, region, offset=0):

@@ -3,9 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import numpy as np
+from .engine import HiveError
 from .game_data import game_data
-from .engine import DetectionError
 from .inventory import Inventory
+from .reconnect import Disconnected
+from .vision import DetectionError
 
 NECTAR_COLORS = {'Comforting': 0x7E9EB3, 'Motivating': 0x937DB3,
                  'Satisfying': 0xB398A7, 'Refreshing': 0x78B375, 'Invigorating': 0xB35951}
@@ -243,7 +245,7 @@ class Planters:
 
     def find_prompt(self):
         e = self.e
-        if e.has('general/e_button', tolerance=10, top=True):
+        if e.vision.interaction_key(e.frame(), e.config.ui_offset):
             return True
         # Port of nm_searchForE's expanding square, checking every half tile.
         deadline = e.motion.now()+90
@@ -253,9 +255,9 @@ class Planters:
                     if e.motion.now() >= deadline:
                         return False
                     e.motion.move(.5, 'w')
-                    if e.has('general/e_button', e.frame(fresh=True), 10, True):
+                    if e.vision.interaction_key(e.frame(fresh=True), e.config.ui_offset):
                         e.motion.wait(.3)
-                        return e.has('general/e_button', e.frame(fresh=True), 10, True)
+                        return e.vision.interaction_key(e.frame(fresh=True), e.config.ui_offset)
                 e.motion.press('.', 2)
         return False
 
@@ -284,7 +286,7 @@ class Planters:
                 return
             if e.vision.dialog_match(e.frame(), 'yes') and not self.confirm():
                 raise DetectionError('Не удалось подтвердить сбор плантатора')
-            if not e.wait_for(lambda f: not e.has('general/e_button', f, 10, True)
+            if not e.wait_for(lambda f: not e.vision.interaction_key(f, e.config.ui_offset)
                               and not e.vision.dialog_match(f, 'yes'), 5):
                 raise DetectionError('Плантатор не подтвердил сбор')
             e.motion.wait(1)
@@ -325,9 +327,8 @@ class Planters:
                 if choice is None:
                     break
                 self.place(choice)
+        except (Disconnected, HiveError):
+            raise
         except DetectionError as exc:
-            from .engine import Disconnected
-            if isinstance(exc, Disconnected):
-                raise
             e.state.failed(task)
             e.status('Плантатор: повтор позже', str(exc))
